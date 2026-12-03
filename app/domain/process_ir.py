@@ -200,6 +200,7 @@ class ProcessSubflow(StrictModel):
     nodes: list[ProcessNode] = Field(default_factory=list)
     edges: list[ProcessEdge] = Field(default_factory=list)
     guards: ProcessGuards = Field(default_factory=ProcessGuards)
+    total_duration: float | None = Field(default=None, gt=0)
 
 
 class ProcessSpec(StrictModel):

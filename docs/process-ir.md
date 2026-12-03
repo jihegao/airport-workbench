@@ -231,5 +231,6 @@ Phase 1 只定义和验证引用，设备完好状态语义在评价阶段使用
 - 父连接通过 `subflow_exit` 指定从哪个子流程 end 返回。
 - 多出口子流程必须为每个 end 提供父连接映射。
 - `subprocess` 节点不能设置 `duration` 或 `outcomes`；内部 task 的 duration 推进仿真时间。
+- `subflow.total_duration` 为可选的子流程总仿真时间；为空时表示不限制。
 - 展开/收起属于前端状态，不进入 IR，也不参与内容哈希。
 - `process-ir/1.0` 单层流程继续兼容；包含 subprocess 的模型使用 `process-ir/1.1`。

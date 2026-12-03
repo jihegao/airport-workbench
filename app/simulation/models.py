@@ -70,6 +70,8 @@ class FailureRecord(StrictModel):
     detection_rate: float | None = None
     repair_start_time: float | None = None
     repair_end_time: float | None = None
+    fault_clear_time: float | None = None
+    repair_count: int = Field(default=0, ge=0)
     repaired: bool = False
     unavailable_time: float = Field(default=0.0, ge=0)
     open_at_end: bool = False
