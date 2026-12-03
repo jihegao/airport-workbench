@@ -276,81 +276,12 @@ function EntityTable({ entities }) {
 }
 
 function ResultView({ result }) {
-  const { simulation, evaluation, explanation } = result;
+  const { simulation, evaluation } = result;
   const overall = evaluation.overall;
   const unit = unitLabel(simulation.simulation_unit || "day");
-  const availabilityNote = overall.availability_evaluable
-    ? "按结束时明确状态计算"
-    : "存在未知结束状态，不可评价";
-  const totalTime =
-    simulation.simulation_duration ??
-    simulation.project?.simulation_total_time ??
-    "N/A";
-  const eventCounts = {};
-  for (const event of simulation.events || []) {
-    const key = event.event_type || "unknown";
-    eventCounts[key] = (eventCounts[key] || 0) + 1;
-  }
-  const eventRows = Object.entries(eventCounts).sort(
-    (left, right) => right[1] - left[1],
-  );
 
   return (
     <div className="simulation-results">
-      <div className="simulation-meta">
-        {result.result_id && (
-          <span className="pill good">结果 {result.result_id}</span>
-        )}
-        {simulation.project?.name && (
-          <span className="pill good">{simulation.project.name}</span>
-        )}
-        <span className="pill">Process v{simulation.process_version}</span>
-        <span className="pill">Reliability r{simulation.reliability_revision}</span>
-        <span className="pill">导弹/设备 {simulation.entity_count}</span>
-        <span className="pill">仿真单位 {unit}</span>
-        <span className="pill">
-          仿真开始 {simulation.simulation_start} {unit}
-        </span>
-        <span className="pill">
-          仿真结束 {simulation.simulation_end} {unit}
-        </span>
-        <span className="pill">
-          仿真总时间 {totalTime} {unit}
-        </span>
-        <span className="pill">种子 {simulation.random_seed}</span>
-        {simulation.runtime_semantic_version && (
-          <span className="pill">Runtime {simulation.runtime_semantic_version}</span>
-        )}
-        <span className="pill">可靠性抽样 {simulation.reliability_sample_count}</span>
-        <span className="pill">事件 {simulation.event_count}</span>
-      </div>
-
-      {simulation.project && (
-        <div className="project-result-summary">
-          <div>
-            <span className="eyebrow">PROJECT</span>
-            <strong>{simulation.project.name}</strong>
-            <p>{simulation.project.description}</p>
-          </div>
-          <div className="project-result-goals">
-            <span>
-              可靠度目标 {formatPercent(simulation.project.reliability_target, 2)}
-            </span>
-            <span>
-              战备完好度目标 {formatPercent(simulation.project.readiness_target, 2)}
-            </span>
-            <span>导弹总数量 {simulation.project.missile_count}</span>
-            <span>
-              仿真单位 {unitLabel(simulation.project.simulation_unit)}
-            </span>
-            <span>
-              仿真总时间 {simulation.project.simulation_total_time ?? "N/A"}{" "}
-              {unitLabel(simulation.project.simulation_unit)}
-            </span>
-          </div>
-        </div>
-      )}
-
       <div className="metric-grid">
         <MetricCard
           label="装备使用可靠度（实际）"
@@ -366,104 +297,14 @@ function ResultView({ result }) {
           )} ${unit}`}
           tone={overall.readiness !== null && overall.readiness >= 0 ? "good" : ""}
         />
-        <MetricCard
-          label="结束可用性 / 完好率（实际）"
-          value={formatPercent(overall.end_availability, 4)}
-          note={availabilityNote}
-        />
-        <MetricCard
-          label="故障总数（实际）"
-          value={overall.total_failure_count}
-          note="来自本次仿真可靠性抽样"
-        />
-        <MetricCard
-          label="维修总数（实际）"
-          value={overall.total_repair_count}
-          note={`维修完成 ${overall.repair_completed_count}`}
-        />
-        <MetricCard
-          label="完成设备（实际）"
-          value={overall.completed_entity_count}
-          note={`设备总数 ${overall.entity_count}`}
-        />
-        <MetricCard
-          label="未完成设备（实际）"
-          value={overall.unfinished_entity_count}
-          note={`停止 ${overall.stopped_entity_count}`}
-        />
-        <MetricCard
-          label="平均故障次数 / 台"
-          value={formatNumber(overall.mean_failure_count_per_entity, 4)}
-          note="实际仿真统计"
-        />
-        <MetricCard
-          label="平均维修次数 / 台"
-          value={formatNumber(overall.mean_repair_count_per_entity, 4)}
-          note="实际仿真统计"
-        />
       </div>
-
-      <TargetTable evaluation={evaluation} />
-      <NodeTable nodes={evaluation.nodes} unit={unit} />
-      <TestTable tests={evaluation.tests || []} />
-      <EntityTable entities={evaluation.entities || []} />
-
-      {eventRows.length > 0 && (
-        <details className="result-section">
-          <summary className="section-heading entity-summary">
-            <h3>运行事件摘要</h3>
-            <span className="section-note">
-              {simulation.events.length} 条事件（点击展开）
-            </span>
-          </summary>
-          <div className="event-summary-grid">
-            {eventRows.map(([eventType, count]) => (
-              <div className="event-summary-item" key={eventType}>
-                <span>{eventType}</span>
-                <strong>{count}</strong>
-              </div>
-            ))}
-          </div>
-        </details>
-      )}
-
-      {evaluation.warnings.length > 0 && (
-        <div className="result-section">
-          <div className="section-heading">
-            <h3>评价警告</h3>
-            <span className="section-note">{evaluation.warnings.length} 条</span>
-          </div>
-          <ul className="warning-list">
-            {evaluation.warnings.map((warning, index) => (
-              <li key={`${warning.code}-${index}`}>
-                <span className={`pill ${warning.severity === "warning" ? "warn" : ""}`}>
-                  {warning.code}
-                </span>
-                <span>{warning.message}</span>
-              </li>
-            ))}
-          </ul>
+      <div className="simulation-table-placeholder">
+        <div className="simulation-table-placeholder-head">
+          仿真详细数据 · 表格占位区域
         </div>
-      )}
-
-      {evaluation.limitations.length > 0 && (
-        <div className="result-section">
-          <div className="section-heading">
-            <h3>评价限制</h3>
-          </div>
-          <ul className="limitation-list">
-            {evaluation.limitations.map((item, index) => (
-              <li key={`${item}-${index}`}>{item}</li>
-            ))}
-          </ul>
+        <div className="simulation-table-placeholder-body">
+          后续将在此展示仿真相关详细数据；字段与内容待确认。
         </div>
-      )}
-
-      <div className="result-section">
-        <div className="section-heading">
-          <h3>评价解释</h3>
-        </div>
-        <pre className="explanation-text">{explanation}</pre>
       </div>
     </div>
   );
@@ -533,6 +374,7 @@ export default function SimulationPanel({
   validationState,
   form,
   onFormChange,
+  onProjectChange = null,
   onRun,
   running = false,
   phase = "idle",
@@ -637,13 +479,22 @@ export default function SimulationPanel({
         <div className="simulation-time-readout">
           <div>
             <span className="eyebrow">SIMULATION TIME</span>
-            <strong>
-              仿真总时间 {totalTimeValid ? totalTime : "未填写"} {unit}
-            </strong>
-            <p>
-              来自“项目基本信息与仿真目标”。按当前仿真单位直接计时，
-              不做固定天数换算。
-            </p>
+            <div className="field">
+              <label htmlFor="sim-total-time">仿真总时间（{unit}）</label>
+              <input
+                id="sim-total-time"
+                type="number"
+                min="0.000001"
+                step="0.1"
+                value={project?.simulation_total_time ?? ""}
+                onChange={(event) =>
+                  onProjectChange?.("simulation_total_time", event.target.value)
+                }
+                disabled={!onProjectChange}
+                placeholder="必须大于 0"
+              />
+            </div>
+            <p>仿真运行时长由该值决定；项目参数区不再重复展示此输入项。</p>
           </div>
           <span className={`pill ${totalTimeValid ? "good" : "warn"}`}>
             {totalTimeValid ? "总时间已配置" : "总时间待填写"}
@@ -662,14 +513,6 @@ export default function SimulationPanel({
               onChange={(event) =>
                 updateField("simulation_start", event.target.value)
               }
-            />
-          </div>
-          <div className="field">
-            <label>导弹总数量（来自项目参数）</label>
-            <input
-              value={project?.missile_count ?? ""}
-              readOnly
-              placeholder="请在项目参数区填写"
             />
           </div>
           <div className="field">
@@ -723,23 +566,6 @@ export default function SimulationPanel({
           </div>
         </div>
 
-        <div className="project-target-readout">
-          <div>
-            <span className="eyebrow">EVALUATION TARGETS</span>
-            <strong>目标值来自项目参数区</strong>
-          </div>
-          <span>
-            装备使用可靠度目标{" "}
-            {formatPercent(project?.reliability_target, 2)}
-          </span>
-          <span>
-            战备完好度目标 {formatPercent(project?.readiness_target, 2)}
-          </span>
-          <span>
-            故障率单位 次/{lambdaUnitLabel(project?.simulation_unit || "day")}
-          </span>
-        </div>
-
         <p className={`help simulation-hint ${canRun ? "" : "warn-text"}`}>
           {readinessHint}
         </p>
@@ -772,14 +598,6 @@ export default function SimulationPanel({
         </div>
       </div>
 
-      <ExperimentHistory
-        experiments={experiments}
-        loading={experimentLoading}
-        onRefresh={onListExperiments}
-        onLoad={loadResult}
-        loadingResultId={loadingResultId}
-      />
-
       {!result ? (
         <div className="simulation-empty">
           <p>
@@ -789,6 +607,15 @@ export default function SimulationPanel({
       ) : (
         <ResultView result={result} />
       )}
+
+      <ExperimentHistory
+        experiments={experiments}
+        loading={experimentLoading}
+        onRefresh={onListExperiments}
+        onLoad={loadResult}
+        loadingResultId={loadingResultId}
+      />
+
     </section>
   );
 }

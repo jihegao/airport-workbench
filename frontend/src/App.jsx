@@ -16,7 +16,6 @@ import { nodeTypes, nodeSize } from "./flow/nodes";
 import { edgeTypes } from "./flow/edges";
 import * as nested from "./flow/nested";
 import AgentPanel from "./components/AgentPanel";
-import Toolbar from "./components/Toolbar";
 import Inspector from "./components/Inspector";
 import SimulationPanel from "./components/SimulationPanel";
 import ProjectPanel from "./components/ProjectPanel";
@@ -436,7 +435,17 @@ export default function App() {
     try {
       const stored = window.localStorage.getItem(storageKey);
       if (stored) {
-        setProject({ ...emptyProject(), ...JSON.parse(stored) });
+        const parsed = JSON.parse(stored);
+        setProject({
+          ...emptyProject(),
+          ...parsed,
+          simulation_total_time:
+            parsed.simulation_total_time === "" ||
+            parsed.simulation_total_time === null ||
+            parsed.simulation_total_time === undefined
+              ? "100"
+              : parsed.simulation_total_time,
+        });
       } else {
         setProject(emptyProject());
       }
@@ -1219,10 +1228,13 @@ export default function App() {
       }
 
       const targets = buildTargetsFromProject(project);
+      const hasCompleteProjectTargets =
+        projectPayload.reliability_target !== null &&
+        projectPayload.readiness_target !== null;
       const payload = {
         entity_count: projectPayload.missile_count,
         simulation_unit: projectPayload.simulation_unit,
-        project: projectPayload,
+        ...(hasCompleteProjectTargets ? { project: projectPayload } : {}),
         simulation_start: simulationStart,
         simulation_duration: projectPayload.simulation_total_time,
         random_seed: randomSeed,
@@ -2196,40 +2208,23 @@ export default function App() {
             project={project}
             onChange={updateProject}
             validation={projectValidation}
-            onOpenSimulation={() => setSimulationOpen(true)}
-            simulationOpen={simulationOpen}
-            collapsed={projectCollapsed}
-            onToggleCollapsed={() =>
-              setProjectCollapsed((current) => !current)
-            }
-          />
-
-          <Toolbar
-            spec={spec}
             processId={processId}
-            dirty={dirty}
-            busy={busy}
             contentHash={contentHash}
             validationState={validationState}
             versions={versions}
             latestVersion={latestVersion}
             viewingVersion={viewingVersion}
             onVersionChange={loadVersion}
-            onValidate={validateNow}
-            onSave={saveProcess}
-            onAutoLayout={autoLayout}
-            onFitView={() => fitView({ padding: 0.22, duration: 300 })}
-            onAddNode={addNode}
-            onImport={handleImportClick}
-            onExport={exportJson}
             onReload={() => processId && openProcess(processId)}
             onOpenSimulation={() => setSimulationOpen((current) => !current)}
             simulationOpen={simulationOpen}
-            simulationRunning={simulationRunning}
-            simulationPhase={simulationPhase}
+            onSave={saveProcess}
             onRunSimulation={startSimulation}
-            onExpandAll={expandAllBlocks}
-            onCollapseAll={collapseAllBlocks}
+            onValidate={validateNow}
+            validating={validationState === "checking"}
+            busy={busy}
+            dirty={dirty}
+            simulationRunning={simulationRunning}
           />
 
           <div className="canvas-card">
@@ -2371,6 +2366,7 @@ export default function App() {
             validationState={validationState}
             form={simulationForm}
             onFormChange={updateSimulationForm}
+            onProjectChange={updateProject}
             onRun={startSimulation}
             running={simulationRunning}
             phase={simulationPhase}

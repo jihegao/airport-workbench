@@ -25,11 +25,36 @@ test("empty project reports every missing field", () => {
   assert.deepEqual(result.missing, [
     "项目名称",
     "项目描述",
-    "装备使用可靠度目标值",
-    "战备完好度目标值",
-    "仿真总时间",
+    "目标值（装备使用可靠度或战备完好度至少一个）",
     "导弹总数量",
   ]);
+});
+
+test("one evaluation target is sufficient", () => {
+  const withReliabilityOnly = validateProject({
+    ...validProject,
+    readiness_target: "",
+  });
+  assert.equal(withReliabilityOnly.valid, true);
+  assert.equal(withReliabilityOnly.values.readiness_target, null);
+
+  const withReadinessOnly = validateProject({
+    ...validProject,
+    reliability_target: "",
+  });
+  assert.equal(withReadinessOnly.valid, true);
+  assert.equal(withReadinessOnly.values.reliability_target, null);
+});
+
+test("zero evaluation target counts as filled", () => {
+  const result = validateProject({
+    ...validProject,
+    reliability_target: "0",
+    readiness_target: "",
+  });
+  assert.equal(result.valid, true);
+  assert.equal(result.values.reliability_target, 0);
+  assert.equal(result.values.readiness_target, null);
 });
 
 test("complete project converts numeric fields", () => {

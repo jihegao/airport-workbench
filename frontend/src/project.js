@@ -20,7 +20,7 @@ export const PROJECT_FIELDS = [
   {
     key: "description",
     label: "项目描述",
-    kind: "textarea",
+    kind: "text",
     required: true,
     placeholder: "说明项目背景、装备对象和仿真目的",
   },
@@ -28,7 +28,7 @@ export const PROJECT_FIELDS = [
     key: "reliability_target",
     label: "装备使用可靠度目标值",
     kind: "number",
-    required: true,
+    required: false,
     min: 0,
     max: 1,
     step: 0.01,
@@ -38,7 +38,7 @@ export const PROJECT_FIELDS = [
     key: "readiness_target",
     label: "战备完好度目标值",
     kind: "number",
-    required: true,
+    required: false,
     min: 0,
     max: 1,
     step: 0.01,
@@ -77,7 +77,7 @@ export function emptyProject() {
     reliability_target: "",
     readiness_target: "",
     simulation_unit: "day",
-    simulation_total_time: "",
+    simulation_total_time: "100",
     missile_count: "",
   };
 }
@@ -104,7 +104,7 @@ export function lambdaUnitLabel(unit) {
 function parseTarget(raw) {
   const text = String(raw ?? "").trim();
   if (!text) {
-    return { value: null, error: "必填，请输入 0 到 1 之间的数值" };
+    return { value: null, error: "" };
   }
   const value = Number(text);
   if (!Number.isFinite(value)) {
@@ -139,6 +139,16 @@ export function validateProject(project) {
   if (readiness.error) {
     fieldErrors.readiness_target = `战备完好度目标值：${readiness.error}`;
     missing.push("战备完好度目标值");
+  }
+  if (
+    reliability.value === null &&
+    readiness.value === null &&
+    !reliability.error &&
+    !readiness.error
+  ) {
+    fieldErrors.reliability_target = "至少填写一个目标值";
+    fieldErrors.readiness_target = "至少填写一个目标值";
+    missing.push("目标值（装备使用可靠度或战备完好度至少一个）");
   }
   const unit = String(source.simulation_unit ?? "").trim();
   if (!SIMULATION_UNIT_VALUES.includes(unit)) {

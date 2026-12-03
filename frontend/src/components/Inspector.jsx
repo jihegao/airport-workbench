@@ -24,6 +24,12 @@ function looksLikeTestNode(node) {
   return text.includes("检测") || text.endsWith("测试");
 }
 
+function isRepairNode(node) {
+  if (node?.type !== "task") return false;
+  const text = `${node.id || ""} ${node.name || ""}`.toLowerCase();
+  return text.includes("repair") || text.includes("维修");
+}
+
 const TYPE_LABEL = {
   start: "开始",
   task: "业务活动",
@@ -81,10 +87,14 @@ function NodeEditor({
   const [name, setName] = useState(node.name);
   const [type, setType] = useState(node.type);
   const [description, setDescription] = useState(node.description || "");
+  const initialDuration =
+    node.type === "subprocess"
+      ? node.subflow?.total_duration
+      : node.duration;
   const [duration, setDuration] = useState(
-    node.duration === null || node.duration === undefined
+    initialDuration === null || initialDuration === undefined
       ? ""
-      : String(node.duration),
+      : String(initialDuration),
   );
   const [statusOnEnter, setStatusOnEnter] = useState(node.status_on_enter || "");
   const [statusOnComplete, setStatusOnComplete] = useState(
@@ -160,6 +170,15 @@ function NodeEditor({
     setStageTaskInput(
       reliabilityNode?.stage_task_id || firstTaskId(node) || "",
     );
+    const nextDuration =
+      node.type === "subprocess"
+        ? node.subflow?.total_duration
+        : node.duration;
+    setDuration(
+      nextDuration === null || nextDuration === undefined
+        ? ""
+        : String(nextDuration),
+    );
     setReliabilityError("");
   }, [
     node,
@@ -175,17 +194,22 @@ function NodeEditor({
     setError("");
     try {
       if (!name.trim()) throw new Error("节点名称不能为空");
-      const parsedEnter = parseJsonArray(effectsEnter, "进入效果");
-      const parsedComplete = parseJsonArray(effectsComplete, "完成效果");
-      const parsedOutcomes =
-        type === "task" ? parseJsonArray(outcomes, "业务结果") : [];
       let parsedDuration = null;
-      if (type === "task") {
+      if (type === "task" || type === "subprocess") {
         const text = String(duration ?? "").trim();
         if (text) {
           parsedDuration = Number(text);
-          if (!Number.isFinite(parsedDuration) || parsedDuration < 0) {
-            throw new Error("持续时间必须是非负数字");
+          const invalid =
+            !Number.isFinite(parsedDuration) ||
+            (type === "task"
+              ? parsedDuration < 0
+              : parsedDuration <= 0);
+          if (invalid) {
+            throw new Error(
+              type === "subprocess"
+                ? "子流程总时长必须是正数"
+                : "持续时间必须是非负数字",
+            );
           }
         }
       }
@@ -193,19 +217,28 @@ function NodeEditor({
         id: node.id,
         type,
         name: name.trim(),
-        description,
+        description: node.description || "",
         position: node.position,
-        duration: parsedDuration,
-        status_on_enter: statusOnEnter || null,
-        status_on_complete: statusOnComplete || null,
-        on_enter: parsedEnter,
-        on_complete: parsedComplete,
-        outcomes: parsedOutcomes,
-        ...(type === "subprocess" ? { subflow: node.subflow } : {}),
+        duration: type === "task" ? parsedDuration : null,
+        status_on_enter: node.status_on_enter || null,
+        status_on_complete: node.status_on_complete || null,
+        on_enter: node.on_enter || [],
+        on_complete: node.on_complete || [],
+        outcomes: node.outcomes || [],
+        ...(type === "subprocess"
+          ? {
+              subflow: {
+                ...(node.subflow || {}),
+                total_duration: parsedDuration,
+              },
+            }
+          : {}),
       };
       onUpdate(updated);
+      return true;
     } catch (err) {
       setError(err.message);
+      return false;
     }
   };
 
@@ -242,17 +275,12 @@ function NodeEditor({
         setReliabilityError(detection.error);
         return;
       }
-      const testTime = validateTestTimeInput(testTimeInput);
-      if (testTime.error) {
-        setReliabilityError(testTime.error);
-        return;
-      }
       edit = {
         module_type: "test",
         participates: false,
         lambda: null,
         detection_rate: detection.detectionRate,
-        test_time: testTime.testTime,
+        test_time: null,
       };
     } else {
       edit = {
@@ -272,355 +300,193 @@ function NodeEditor({
     }
   };
 
+  const applyAll = async () => {
+    setError("");
+    setReliabilityError("");
+    const processChanged =
+      name.trim() !== node.name ||
+      type !== node.type ||
+      String(duration ?? "").trim() !== String(initialDuration ?? "");
+    const reliabilityRelevant = node.type === "subprocess" || node.type === "task";
+
+    if (!processChanged) {
+      if (reliabilityRelevant) {
+        await saveReliability();
+      } else {
+        setError("该节点没有可应用的修改。");
+      }
+      return;
+    }
+
+    if (!apply()) return;
+    if (reliabilityRelevant) {
+      setReliabilityError(
+        "节点基础信息已应用。请先保存新版本，然后再次点击应用以保存可靠性配置。",
+      );
+    }
+  };
+
   return (
-    <div className="inspector-body">
-      <div className="inspector-heading">
-        <span className="eyebrow">NODE INSPECTOR</span>
-        <h2>{node.name}</h2>
-        <p>
-          {TYPE_LABEL[node.type]} · <code>{node.id}</code>
+    <div className="inspector-body inspector-body-editor">
+      {selectedNodePath.length > 0 && (
+        <p className="inspector-breadcrumb">
+          层级：root / {selectedNodePath.join(" / ")}
         </p>
-        {selectedNodePath.length > 0 && (
-          <p className="inspector-breadcrumb">
-            层级：root / {selectedNodePath.join(" / ")}
-          </p>
-        )}
+      )}
+
+      <div className="field">
+        <label htmlFor="node-name">节点名称</label>
+        <input
+          id="node-name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
       </div>
 
-      <div className="segmented">
-        <button
-          type="button"
-          className={tab === "business" ? "active" : ""}
-          onClick={() => setTab("business")}
-        >
-          业务属性
-        </button>
-        <button
-          type="button"
-          className={tab === "reliability" ? "active" : ""}
-          onClick={() => setTab("reliability")}
-        >
-          可靠性
-        </button>
-      </div>
-
-      {tab === "business" ? (
-        <>
-          <div className="field">
-            <label htmlFor="node-name">名称</label>
-            <input
-              id="node-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
-          <div className="field-row">
-            <div className="field">
-              <label htmlFor="node-type">节点类型</label>
-              <select
-                id="node-type"
-                value={type}
-                onChange={(event) => setType(event.target.value)}
-                disabled={node.type === "subprocess"}
-              >
-                {Object.entries(TYPE_LABEL)
-                  .filter(
-                    ([value]) =>
-                      value !== "subprocess" || node.type === "subprocess",
-                  )
-                  .map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label} ({value})
-                    </option>
-                  ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="node-duration">
-                持续时间（{unitLabel(project?.simulation_unit || "day")}）
-              </label>
-              <input
-                id="node-duration"
-                type="number"
-                min="0"
-                step="0.1"
-                value={duration}
-                onChange={(event) => setDuration(event.target.value)}
-                disabled={type !== "task"}
-                placeholder="必填，留空会阻止仿真"
-              />
-              <p className="help">
-                与项目仿真单位一致，直接写入 Process IR；留空表示尚未配置，
-                运行仿真前会提示补充。
-              </p>
-            </div>
-          </div>
-          <div className="field">
-            <label htmlFor="node-description">业务说明</label>
-            <textarea
-              id="node-description"
-              rows={3}
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </div>
-          <div className="field-row">
-            <div className="field">
-              <label htmlFor="status-enter">进入时状态</label>
-              <StatusOptions
-                id="status-enter"
-                statuses={spec.status_catalog || []}
-                value={statusOnEnter}
-                onChange={setStatusOnEnter}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="status-complete">完成时状态</label>
-              <StatusOptions
-                id="status-complete"
-                statuses={spec.status_catalog || []}
-                value={statusOnComplete}
-                onChange={setStatusOnComplete}
-              />
-            </div>
-          </div>
-
-          <details className="advanced">
-            <summary>业务结果 outcomes</summary>
-            <p className="help">
-              用于检测合格/不合格等通用业务分支。此处不含 λ 或可靠性参数。
-            </p>
-            <textarea
-              rows={7}
-              value={outcomes}
-              onChange={(event) => setOutcomes(event.target.value)}
-              disabled={type !== "task"}
-            />
-          </details>
-
-          <details className="advanced">
-            <summary>进入节点效果 on_enter</summary>
-            <textarea
-              rows={6}
-              value={effectsEnter}
-              onChange={(event) => setEffectsEnter(event.target.value)}
-            />
-          </details>
-
-          <details className="advanced">
-            <summary>完成节点效果 on_complete</summary>
-            <p className="help">
-              可通过 set_state、increment_counter 等效果表达维修完成后的状态恢复。
-            </p>
-            <textarea
-              rows={7}
-              value={effectsComplete}
-              onChange={(event) => setEffectsComplete(event.target.value)}
-            />
-          </details>
-
-          {error && <div className="form-error">{error}</div>}
-
-          <div className="inspector-actions">
-            <button type="button" className="button primary" onClick={apply}>
-              应用节点修改
-            </button>
-            <button
-              type="button"
-              className="button danger"
-              onClick={() => {
-                if (window.confirm(`删除节点「${node.name}」及其连接？`)) {
-                  onDelete(node.id);
-                }
-              }}
-            >
-              删除节点
-            </button>
-          </div>
-        </>
-      ) : node.type === "start" ||
-        node.type === "end" ||
-        node.type === "decision" ? (
-        <div className="reliability-placeholder">
-          <span className="badge phase">不参与抽样</span>
-          <h3>该节点不参与可靠性计算</h3>
-          <p>
-            start、decision、end 节点正常执行业务流程，不进行随机故障抽样，
-            因此不需要 λ 或 Ft。
-          </p>
+      <div className="field-row">
+        <div className="field">
+          <label htmlFor="node-type">节点类型</label>
+          <select
+            id="node-type"
+            value={type}
+            onChange={(event) => setType(event.target.value)}
+            disabled={node.type === "subprocess"}
+          >
+            {Object.entries(TYPE_LABEL)
+              .filter(
+                ([value]) =>
+                  value !== "subprocess" || node.type === "subprocess",
+              )
+              .map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label} ({value})
+                </option>
+              ))}
+          </select>
         </div>
-      ) : (
+        <div className="field">
+          <label htmlFor="node-duration">
+            {type === "subprocess"
+              ? `子流程总时长（${unitLabel(project?.simulation_unit || "day")}）`
+              : `持续时间（${unitLabel(project?.simulation_unit || "day")}）`}
+          </label>
+          <input
+            id="node-duration"
+            type="number"
+            min="0"
+            step="0.1"
+            value={duration}
+            onChange={(event) => setDuration(event.target.value)}
+            disabled={type !== "task" && type !== "subprocess"}
+            placeholder={
+              type === "subprocess"
+                ? "例如 30；留空表示不限制"
+                : "检测节点可留空"
+            }
+          />
+        </div>
+      </div>
+
+      {node.type === "subprocess" ? (
         <div className="reliability-panel">
-          <div className="reliability-binding">
-            <div>
-              <span className="eyebrow">BOUND PROCESS IR</span>
-              <strong>
-                {reliabilityContext?.process
-                  ? `v${reliabilityContext.process.version}`
-                  : "尚未保存"}
-              </strong>
-            </div>
-            <code>
-              {reliabilityContext?.process
-                ? shortHash(reliabilityContext.process.content_hash)
-                : "无绑定"}
-            </code>
+          <div className="reliability-formula">
+            阶段故障率作用于该嵌套子流程的主任务；检测和维修期间暂停累计暴露，维修完成后清零。
+          </div>
+          <div className="field">
+            <label htmlFor="node-lambda">
+              阶段故障率 λ（次/{lambdaUnitLabel(project?.simulation_unit || "day")}）
+            </label>
+            <input
+              id="node-lambda"
+              type="number"
+              min="0"
+              step="any"
+              value={lambdaInput}
+              onChange={(event) => setLambdaInput(event.target.value)}
+              placeholder="例如 0.001"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="stage-task">阶段主任务</label>
+            <select
+              id="stage-task"
+              value={stageTaskInput}
+              onChange={(event) => setStageTaskInput(event.target.value)}
+            >
+              <option value="">请选择</option>
+              {collectSubflowTasks(node).map((task) => (
+                <option key={task.id} value={task.id}>
+                  {task.name}（{task.id}，持续 {task.duration ?? "未设置"}）
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      ) : node.type === "task" && moduleType === "test" ? (
+        <div className="reliability-panel">
+          <div className="field">
+            <label htmlFor="node-detection">故障检测率 Ft（0 ~ 1）</label>
+            <input
+              id="node-detection"
+              type="number"
+              min="0"
+              max="1"
+              step="0.01"
+              value={detectionInput}
+              onChange={(event) => setDetectionInput(event.target.value)}
+              placeholder="例如 0.8"
+            />
           </div>
           <p className="help">
-            可靠性配置独立存储，只绑定指定的 Process IR 版本和内容哈希；流程产生新版本后不会自动继承。
+            检测节点保持零耗时，不提供检测耗时输入项。
           </p>
-
-          {reliabilityContext?.hint && (
-            <p className="help reliability-hint">{reliabilityContext.hint}</p>
-          )}
-
-          {node.type === "subprocess" ? (
-            <>
-              <div className="reliability-formula">
-                阶段故障率只作用于该嵌套子流程的主任务；t 为该阶段本次进入后的累计时间。
-                维修后重新进入主任务时，t 从 0 重新开始。
-              </div>
-              <div className="field">
-                <label htmlFor="node-lambda">
-                  阶段故障率 λ（次/{lambdaUnitLabel(project?.simulation_unit || "day")}）
-                </label>
-                <input
-                  id="node-lambda"
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={lambdaInput}
-                  onChange={(event) => setLambdaInput(event.target.value)}
-                  placeholder="例如 0.001"
-                />
-                <p className="help">
-                  单位跟随项目仿真单位（{unitLabel(project?.simulation_unit || "day")}）。
-                  允许 λ = 0，表示该阶段不抽样故障。测试节点不配置 λ。
-                </p>
-              </div>
-              <div className="field">
-                <label htmlFor="stage-task">阶段主任务（累计计时对象）</label>
-                <select
-                  id="stage-task"
-                  value={stageTaskInput}
-                  onChange={(event) => setStageTaskInput(event.target.value)}
-                >
-                  <option value="">请选择</option>
-                  {collectSubflowTasks(node).map((task) => (
-                    <option key={task.id} value={task.id}>
-                      {task.name}（{task.id}，持续 {task.duration ?? "未设置"}）
-                    </option>
-                  ))}
-                </select>
-                <p className="help">
-                  例如贮存阶段的“贮存”任务、值班阶段的“值班”任务。普通活动只配置持续时间。
-                </p>
-              </div>
-            </>
-          ) : moduleType === "test" ? (
-            <>
-              <div className="reliability-formula">
-                测试模块：每次测试只抽取一次 pt，并与故障检测率 Ft 比较；
-                不配置故障率 λ，也不参与独立的指数故障抽样。
-              </div>
-              <div className="field">
-                <label htmlFor="node-detection">
-                  故障检测率 Ft（0 ~ 1）
-                </label>
-                <input
-                  id="node-detection"
-                  type="number"
-                  min="0"
-                  max="1"
-                  step="0.01"
-                  value={detectionInput}
-                  onChange={(event) => setDetectionInput(event.target.value)}
-                  placeholder="例如 0.8"
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="node-test-time">
-                  测试时间（{unitLabel(project?.simulation_unit || "day")}，可选）
-                </label>
-                <input
-                  id="node-test-time"
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={testTimeInput}
-                  onChange={(event) => setTestTimeInput(event.target.value)}
-                  placeholder="留空时使用节点持续时间"
-                />
-              </div>
-              <button
-                type="button"
-                className="button compact"
-                onClick={() => setModuleType("activity")}
-              >
-                改为普通活动
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="reliability-formula">
-                普通活动只配置持续时间，不配置故障率 λ，也不进行独立的指数分布故障抽样。
-              </div>
-              <p className="help">
-                当前节点持续时间：{node.duration ?? "未设置"}{" "}
-                {unitLabel(project?.simulation_unit || "day")}。请在“业务属性”页修改持续时间。
-              </p>
-              {(reliabilityNode?.participates ||
-                (reliabilityNode?.lambda !== null &&
-                  reliabilityNode?.lambda !== undefined)) && (
-                <p className="help reliability-hint">
-                  该节点存在旧版活动级 λ 配置。新模型不再在普通活动上使用 λ；
-                  保存后将按普通活动处理。
-                </p>
-              )}
-              <button
-                type="button"
-                className="button compact"
-                onClick={() => {
-                  setModuleType("test");
-                  if (!detectionInput) setDetectionInput("1");
-                }}
-              >
-                设为测试模块
-              </button>
-            </>
-          )}
-
-          {reliabilityError && (
-            <div className="form-error">{reliabilityError}</div>
-          )}
-
-          <div className="inspector-actions">
-            <button
-              type="button"
-              className="button primary"
-              onClick={saveReliability}
-              disabled={
-                reliabilitySaving ||
-                reliabilityContext?.busy ||
-                !reliabilityContext?.canSave
-              }
-            >
-              {reliabilitySaving ? "正在保存可靠性配置…" : "保存可靠性配置"}
-            </button>
-          </div>
-          {reliabilityContext?.reliability && (
-            <p className="help">
-              当前绑定：Process IR v
-              {reliabilityContext.reliability.process_version} ·{" "}
-              {shortHash(reliabilityContext.reliability.process_hash)} ·
-              可靠性修订 r{reliabilityContext.reliability.revision}
-            </p>
-          )}
+        </div>
+      ) : node.type === "task" && isRepairNode(node) ? (
+        <div className="notice">
+          维修节点仅配置持续时间；维修耗时计入子流程总时长，但不计入阶段有效暴露时间。
+        </div>
+      ) : node.type === "task" ? (
+        <div className="notice">
+          普通任务仅配置持续时间；阶段故障率在所属子流程节点中配置。
+        </div>
+      ) : (
+        <div className="reliability-placeholder">
+          <span className="badge phase">不参与抽样</span>
+          <h3>该节点不显示可靠性输入项</h3>
+          <p>开始、判断、结束节点正常执行业务流程，不进行随机故障抽样。</p>
         </div>
       )}
+
+      {error && <div className="form-error">{error}</div>}
+      {reliabilityError && (
+        <div className="form-error">{reliabilityError}</div>
+      )}
+
+      <div className="inspector-actions">
+        <button
+          type="button"
+          className="button primary"
+          onClick={applyAll}
+          disabled={reliabilitySaving || reliabilityContext?.busy}
+        >
+          {reliabilitySaving ? "正在应用…" : "应用节点修改"}
+        </button>
+        <button
+          type="button"
+          className="button danger"
+          onClick={() => {
+            if (window.confirm(`删除节点「${node.name}」及其连接？`)) {
+              onDelete(node.id);
+            }
+          }}
+        >
+          删除节点
+        </button>
+      </div>
     </div>
   );
 }
+
 
 function EdgeEditor({ edge, sourceNode, onUpdate, onDelete }) {
   const [kind, setKind] = useState(edge.kind);
@@ -770,160 +636,109 @@ function EdgeEditor({ edge, sourceNode, onUpdate, onDelete }) {
   );
 }
 
+function formatCompactNumber(value, digits = 4) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return value;
+  if (numeric === 0) return "0";
+  if (Math.abs(numeric) >= 1000) {
+    return Number(numeric.toPrecision(digits)).toString();
+  }
+  return numeric
+    .toFixed(digits)
+    .replace(/0+$/, "")
+    .replace(/\.$/, "");
+}
+
+function collectInspectableNodes(nodes = [], prefix = "", result = []) {
+  for (const node of nodes) {
+    if (node.type === "task" || node.type === "subprocess") {
+      result.push({
+        id: node.id,
+        name: node.name || node.id,
+        type: TYPE_LABEL[node.type] || node.type,
+        duration: node.duration,
+        scope: prefix || "主流程",
+      });
+    }
+    if (node.subflow?.nodes?.length) {
+      collectInspectableNodes(node.subflow.nodes, node.name || node.id, result);
+    }
+  }
+  return result;
+}
+
 function ProcessEditor({
   spec,
-  processId,
-  latestVersion,
-  viewingVersion,
-  versions,
-  onUpdateProcess,
-  onLoadVersion,
+  onSelectNode,
+  project,
+  reliabilityByNode = {},
+  activeNodeId,
 }) {
-  const [name, setName] = useState(spec.name);
-  const [description, setDescription] = useState(spec.description || "");
-  const [maxVisits, setMaxVisits] = useState(
-    spec.guards?.max_node_visits ?? 10000,
-  );
-  const [statusCatalog, setStatusCatalog] = useState(
-    JSON.stringify(spec.status_catalog || [], null, 2),
-  );
-  const [error, setError] = useState("");
+  const inspectableNodes = collectInspectableNodes(spec.nodes);
+  const currentUnit = unitLabel(project?.simulation_unit || "day");
 
-  const apply = () => {
-    setError("");
-    try {
-      if (!name.trim()) throw new Error("流程名称不能为空");
-      const visits = Number(maxVisits);
-      if (!Number.isInteger(visits) || visits < 1) {
-        throw new Error("最大节点访问次数必须是正整数");
-      }
-      const catalog = JSON.parse(statusCatalog || "[]");
-      if (!Array.isArray(catalog)) {
-        throw new Error("状态目录必须是 JSON 数组");
-      }
-      onUpdateProcess({
-        name: name.trim(),
-        description,
-        guards: { max_node_visits: visits },
-        status_catalog: catalog,
-      });
-    } catch (err) {
-      setError(err.message);
+  const parameterTag = (config) => {
+    if (config?.detection_rate !== null && config?.detection_rate !== undefined) {
+      return `Ft=${formatCompactNumber(config.detection_rate, 2)}`;
     }
+    if (
+      config?.participates &&
+      config?.lambda !== null &&
+      config?.lambda !== undefined
+    ) {
+      return `λ=${formatCompactNumber(config.lambda, 4)}`;
+    }
+    return "—";
   };
 
-  const starts = spec.nodes.filter((node) => node.type === "start");
-  const ends = spec.nodes.filter((node) => node.type === "end");
-
   return (
-    <div className="inspector-body">
-      <div className="inspector-heading">
-        <span className="eyebrow">PROCESS INSPECTOR</span>
-        <h2>{spec.name}</h2>
-        <p>{processId ? `流程 ${processId}` : "未保存草稿"}</p>
-      </div>
-
-      <div className="field">
-        <label htmlFor="process-name">流程名称</label>
-        <input
-          id="process-name"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor="process-description">流程说明</label>
-        <textarea
-          id="process-description"
-          rows={4}
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor="max-visits">单设备最大节点访问次数</label>
-        <input
-          id="max-visits"
-          type="number"
-          min="1"
-          step="1"
-          value={maxVisits}
-          onChange={(event) => setMaxVisits(event.target.value)}
-        />
-        <p className="help">用于运行时防止循环无限执行。</p>
-      </div>
-      <div className="field">
-        <label>开始 / 结束节点</label>
-        <div className="ref-pills">
-          {starts.map((node) => (
-            <span key={node.id} className="pill good">
-              开始：{node.name}
-            </span>
-          ))}
-          {ends.map((node) => (
-            <span key={node.id} className="pill">
-              结束：{node.name}
-            </span>
-          ))}
-          {starts.length === 0 && <span className="pill bad">缺少开始节点</span>}
-          {ends.length === 0 && <span className="pill bad">缺少结束节点</span>}
-        </div>
-      </div>
-      <details className="advanced">
-        <summary>状态目录 status_catalog</summary>
-        <p className="help">
-          Phase 1 只保存通用状态定义；设备完好状态语义将在评价阶段使用。
-        </p>
-        <textarea
-          rows={8}
-          value={statusCatalog}
-          onChange={(event) => setStatusCatalog(event.target.value)}
-        />
-      </details>
-
-      {error && <div className="form-error">{error}</div>}
-      <div className="inspector-actions">
-        <button type="button" className="button primary" onClick={apply}>
-          应用流程信息
-        </button>
-      </div>
-
-      <div className="version-section">
-        <div className="section-heading">
-          <h3>版本历史</h3>
-          <span>{versions.length} 个版本</span>
-        </div>
-        {viewingVersion !== latestVersion && processId && (
-          <p className="help warn-text">
-            当前查看历史版本。保存时会基于最新 v{latestVersion} 创建新版本，不会覆盖历史。
-          </p>
-        )}
-        <div className="version-list">
-          {versions.length === 0 && (
-            <p className="empty-library">尚未保存任何版本。</p>
-          )}
-          {versions.map((version) => (
-            <button
-              type="button"
-              key={version.version}
-              className={`version-item ${
-                version.version === viewingVersion ? "active" : ""
-              }`}
-              onClick={() => onLoadVersion(version.version)}
-            >
-              <span className="version-number">v{version.version}</span>
-              <span className="version-meta">
-                {version.node_count} 节点 · {version.edge_count} 连接
-              </span>
-              <span className="version-hash">
-                {version.content_hash.replace(/^sha256:/, "").slice(0, 10)}
-              </span>
-              {version.version === latestVersion && (
-                <span className="pill good">最新</span>
-              )}
-            </button>
-          ))}
-        </div>
+    <div className="inspector-body inspector-body-list">
+      <div className="inspector-list">
+        <table className="inspector-table">
+          <thead>
+            <tr>
+              <th>模块名称</th>
+              <th>时长</th>
+              <th>故障率 / 检测率</th>
+            </tr>
+          </thead>
+          <tbody>
+            {inspectableNodes.map((item) => {
+              const config = reliabilityByNode[item.id];
+              return (
+                <tr
+                  key={item.id}
+                  onClick={() => onSelectNode && onSelectNode(item.id)}
+                  className={`${onSelectNode ? "is-clickable" : ""} ${
+                    item.id === activeNodeId ? "active" : ""
+                  }`}
+                >
+                  <td>
+                    <span className="inspector-node-name">{item.name}</span>
+                    <span className="inspector-node-type">
+                      {item.scope} · {item.type}
+                    </span>
+                  </td>
+                  <td>
+                    <span className="param-tag">
+                      {item.duration != null && item.duration !== ""
+                        ? `${formatCompactNumber(
+                            item.duration,
+                            3,
+                          )} ${currentUnit}`
+                        : "—"}
+                    </span>
+                  </td>
+                  <td>
+                    <span className="param-tag">
+                      {parameterTag(config)}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   );
@@ -940,6 +755,7 @@ export default function Inspector({
   selectedEdge,
   reliabilityNode,
   reliabilityContext,
+  reliabilityByNode = {},
   onUpdateNode,
   onDeleteNode,
   onUpdateEdge,
@@ -949,54 +765,101 @@ export default function Inspector({
   onSaveReliability,
   project,
   initialTab = "business",
+  onSelectNode,
+  onClearSelection,
 }) {
+  const [lastSelectedId, setLastSelectedId] = useState(null);
+  useEffect(() => {
+    if (selectedNode) setLastSelectedId(selectedNode.id);
+  }, [selectedNode]);
+
   const selectedEdgeSourceNode = selectedEdge
     ? findNode(spec, selectedEdge.from)?.node || null
     : null;
+  const editingNode = Boolean(selectedNode);
+  const editingEdge = Boolean(selectedEdge) && !editingNode;
+
+  let kicker = "PROCESS INSPECTOR";
+  let title = "模块参数检查列表";
+  let subtitle = `${
+    processId ? `流程 ${processId}` : "未保存草稿"
+  } · 点击画布模块可编辑参数；点击空白处返回列表`;
+
+  if (!spec) {
+    kicker = "INSPECTOR";
+    title = "等待流程";
+    subtitle = "选择节点或连接后在此编辑属性。";
+  } else if (selectedNode) {
+    kicker = "NODE INSPECTOR";
+    title = selectedNode.name;
+    subtitle = `${TYPE_LABEL[selectedNode.type] || selectedNode.type} · ${
+      selectedNode.id
+    }${
+      selectedNodePath.length > 0
+        ? ` · ${selectedNodePath.join(" / ")}`
+        : ""
+    }`;
+  } else if (editingEdge) {
+    kicker = "EDGE INSPECTOR";
+    title = "连接参数";
+    subtitle = selectedEdge.id;
+  }
+
   return (
     <aside className="inspector">
-      {!spec ? (
-        <div className="inspector-body">
-          <div className="inspector-heading">
-            <span className="eyebrow">INSPECTOR</span>
-            <h2>等待流程</h2>
-            <p>选择节点或连接后在此编辑属性。</p>
-          </div>
+      <div className="inspector-head">
+        <div className="inspector-head-text">
+          <span className="eyebrow">{kicker}</span>
+          <h2>{title}</h2>
+          <p>{subtitle}</p>
         </div>
-      ) : selectedNode ? (
-        <NodeEditor
-          key={`${selectedNode.id}-${selectedNode.name}-${selectedNode.type}-${selectedNode.duration ?? "none"}-${initialTab}`}
-          node={selectedNode}
-          spec={spec}
-          onUpdate={onUpdateNode}
-          onDelete={onDeleteNode}
-          reliabilityNode={reliabilityNode}
-          reliabilityContext={reliabilityContext}
-          onSaveReliability={onSaveReliability}
-          selectedNodePath={selectedNodePath}
-          project={project}
-          initialTab={initialTab}
-        />
-      ) : selectedEdge ? (
-        <EdgeEditor
-          key={`${selectedEdge.id}-${JSON.stringify(selectedEdge.condition)}`}
-          edge={selectedEdge}
-          sourceNode={selectedEdgeSourceNode}
-          onUpdate={onUpdateEdge}
-          onDelete={onDeleteEdge}
-        />
-      ) : (
-        <ProcessEditor
-          key={`${processId || "draft"}-${viewingVersion || 0}`}
-          spec={spec}
-          processId={processId}
-          latestVersion={latestVersion}
-          viewingVersion={viewingVersion}
-          versions={versions}
-          onUpdateProcess={onUpdateProcess}
-          onLoadVersion={onLoadVersion}
-        />
-      )}
+        {(editingNode || editingEdge) && (
+          <button
+            type="button"
+            className="button compact"
+            onClick={onClearSelection}
+          >
+            返回列表
+          </button>
+        )}
+      </div>
+
+      <div className="inspector-content">
+        {!spec ? (
+          <div className="inspector-empty">选择节点或连接后在此编辑属性。</div>
+        ) : selectedNode ? (
+          <NodeEditor
+            key={`${selectedNode.id}-${selectedNode.name}-${selectedNode.type}-${selectedNode.duration ?? "none"}-${initialTab}`}
+            node={selectedNode}
+            spec={spec}
+            onUpdate={onUpdateNode}
+            onDelete={onDeleteNode}
+            reliabilityNode={reliabilityNode}
+            reliabilityContext={reliabilityContext}
+            onSaveReliability={onSaveReliability}
+            selectedNodePath={selectedNodePath}
+            project={project}
+            initialTab={initialTab}
+          />
+        ) : selectedEdge ? (
+          <EdgeEditor
+            key={`${selectedEdge.id}-${JSON.stringify(selectedEdge.condition)}`}
+            edge={selectedEdge}
+            sourceNode={selectedEdgeSourceNode}
+            onUpdate={onUpdateEdge}
+            onDelete={onDeleteEdge}
+          />
+        ) : (
+          <ProcessEditor
+            key={`${processId || "draft"}-${viewingVersion || 0}`}
+            spec={spec}
+            onSelectNode={onSelectNode}
+            project={project}
+            reliabilityByNode={reliabilityByNode}
+            activeNodeId={lastSelectedId}
+          />
+        )}
+      </div>
     </aside>
   );
 }
