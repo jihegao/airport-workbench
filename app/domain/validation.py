@@ -407,6 +407,12 @@ def _scope_has_decision(nodes: list[ProcessNode]) -> bool:
     return False
 
 
+def _is_open_duty_subprocess(node: ProcessNode) -> bool:
+    return node.type == "subprocess" and (
+        "值班" in node.name or "duty" in node.id.lower()
+    )
+
+
 def _iter_all_nodes(spec: ProcessSpec):
     for node in spec.nodes:
         yield node
@@ -447,6 +453,7 @@ def validate_process(
     *,
     _scope_path: tuple[str, ...] = (),
     _check_global_ids: bool = True,
+    _allow_unreachable_end: bool = False,
 ) -> ValidationResult:
     issues = _Issues()
     node_ids = [node.id for node in spec.nodes]
@@ -763,7 +770,7 @@ def validate_process(
                     node_id=end_node.id,
                     edge_id=edge.id,
                 )
-        if not incoming.get(end_node.id):
+        if not incoming.get(end_node.id) and not _allow_unreachable_end:
             if cycle_nodes:
                 issues.warning(
                     "unreachable_end",
@@ -780,7 +787,11 @@ def validate_process(
                     node_id=end_node.id,
                 )
 
-    written_attributes: set[str] = set()
+    written_attributes: set[str] = {
+        "test_detected",
+        "last_test_detected",
+        "fault_detected",
+    }
     node_written_attributes: dict[str, set[str]] = {}
     for node in spec.nodes:
         node_attributes: set[str] = set()
@@ -877,6 +888,7 @@ def validate_process(
                     sub_spec,
                     _scope_path=_scope_path + (node.id,),
                     _check_global_ids=False,
+                    _allow_unreachable_end=_is_open_duty_subprocess(node),
                 )
                 for sub_issue in sub_result.issues:
                     if sub_issue.scope_path is None:
@@ -971,6 +983,8 @@ def validate_process(
         reachable = _reachable(start_nodes[0].id, adjacency)
         for node in spec.nodes:
             if node.id not in reachable:
+                if _allow_unreachable_end and node.type == "end":
+                    continue
                 issues.error(
                     "unreachable_node",
                     f"节点 {node.id} 无法从 start 到达",
@@ -1007,6 +1021,8 @@ def validate_process(
         for node in spec.nodes:
             if node.id not in can_reach_end:
                 if node.id in can_reach_cycle:
+                    if _allow_unreachable_end:
+                        continue
                     issues.warning(
                         "continuous_loop",
                         (
@@ -1021,7 +1037,7 @@ def validate_process(
                         f"节点 {node.id} 无法到达任何 end 节点",
                         node_id=node.id,
                     )
-        if start_continuous:
+        if start_continuous and not _allow_unreachable_end:
             issues.warning(
                 "continuous_process",
                 (
@@ -1030,7 +1046,11 @@ def validate_process(
                 ),
                 node_id=spec.start_node_id,
             )
-        elif start_nodes and spec.start_node_id not in can_reach_end:
+        elif (
+            start_nodes
+            and spec.start_node_id not in can_reach_end
+            and not _allow_unreachable_end
+        ):
             issues.error(
                 "no_path_to_end",
                 "从 start 节点无法到达任何 end 节点",
@@ -1070,6 +1090,8 @@ def validate_process(
                 field="nodes",
             )
         if not exit_edges:
+            if _allow_unreachable_end:
+                continue
             if has_decision and has_subprocess:
                 issues.warning(
                     "continuous_loop",

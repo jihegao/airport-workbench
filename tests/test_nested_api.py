@@ -128,7 +128,9 @@ def test_nested_process_save_reload_simulate_and_experiment(client: TestClient) 
     assert simulation.status_code == 200, simulation.text
     simulation_body = simulation.json()
     assert simulation_body["runtime_semantic_version"] == "stepwise-detection/1.0"
-    assert simulation_body["entities"][0]["completed"] is True
+    entity = simulation_body["entities"][0]
+    assert entity["completed"] is False
+    assert "n_duty" in entity["scope_path"]
     assert any(
         sample["node_id"] == "n_storage"
         and sample["scope_path"] == ["n_storage"]

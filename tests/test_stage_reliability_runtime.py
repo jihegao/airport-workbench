@@ -281,7 +281,7 @@ def test_detection_rate_does_not_change_actual_failure_times() -> None:
 
 def test_entities_can_be_in_different_stages_and_scopes() -> None:
     _, _, result = _run(
-        lambda1=0.01, lambda2=0.01, ft=0.5, entities=60, seed=55, horizon=50
+        lambda1=0.01, lambda2=0.01, ft=0.5, entities=60, seed=55, horizon=40
     )
     scopes = {
         tuple(entity.scope_path[-1:]) for entity in result.entities

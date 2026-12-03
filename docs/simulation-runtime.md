@@ -161,14 +161,35 @@ seed = int(SHA-256("rfa-sim/1|<base_seed>|<entity_id>|<stream>")[:16])
 
 - 维修节点仍然由 Process IR 的 duration、status 和 effects 定义。
 - 故障进入 failure 出口后标记维修待完成。
-- 在以下时点之一结算一次维修：
-  - `currently_failed` 由 true 变为 false。
-  - 维修路径完成并到达 end。
-- 若自故障以来没有显式增加 `repair_count`，Runtime 自动补 1。
-- 若已有显式 `increment_counter repair_count`，以显式效果为准，不重复计数。
-- 记录 `repair_completed`。
-- 是否清除 `currently_failed` 由 Process IR 的 effects 决定；`ever_failed`
-  不会被任何状态效果重置。
+- 维修任务节点完成时结算一轮维修：
+  - 增加 `repair_count`（若本轮没有显式 `increment_counter repair_count`）；
+  - 记录 `repair_completed`；
+  - 更新故障记录的 `repair_end_time`。
+- `repair_completed` 表示维修任务完成；Runtime 默认在该时刻清除
+  `currently_failed`，记录 `fault_cleared` 并设置 `fault_clear_time`。
+- Process IR effects 仍可在维修任务前后设置状态；若维修完成时
+  `currently_failed` 已被显式清除，同样记录 `fault_cleared`。
+- `ever_failed`、`failure_count`、`repair_count` 和历史故障记录在维修完成后
+  保留，不因 `currently_failed` 清除而清零。
+- 阶段生命周期仍会在维修完成后进入检测节点；检测基于清除后的当前故障状态。
+- `repair_path_finished` 只记录维修路径到达 end，不等同于维修成功或故障恢复。
+- `ever_failed` 不会被任何状态效果重置。
+
+### 阶段生命周期语义
+
+对配置了 Reliability IR `stage` 模块、且子流程内只有一个测试模块和一个
+维修节点的阶段子流程，Runtime 使用阶段生命周期路由：
+
+- 阶段任务完成后进入测试；
+- 测试通过：未设置子流程总时长时，贮存阶段退出到运输，值班阶段继续下一轮；
+  设置总时长时，未到期返回阶段任务，到期退出子流程；
+- 测试未通过：进入维修；
+- 维修任务完成后重新测试；
+- 阶段暴露时间跨多次阶段访问持续累计；检测和维修期间暂停累计；
+- 维修任务完成时清零该阶段暴露时间；
+- 子流程设置 `total_duration` 时，达到总时长后按正常流程退出；
+  若正在维修，则等待维修完成后退出；
+- 处于开放的值班子流程中允许仿真结束时仍未完成。
 
 ## 8. 安全上限
 

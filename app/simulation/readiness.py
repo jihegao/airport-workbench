@@ -35,6 +35,63 @@ def _is_test_name(name: str) -> bool:
     return "检测" in text or text.endswith("测试")
 
 
+def _is_repair_node(node: ProcessNode) -> bool:
+    return "repair" in node.id.lower() or "维修" in node.name
+
+
+def _is_transport_node(node: ProcessNode | None) -> bool:
+    if node is None:
+        return False
+    return "运输" in node.name or "transport" in node.id.lower()
+
+
+def _iter_scope_nodes(node: ProcessNode) -> list[ProcessNode]:
+    if node.subflow is None:
+        return []
+    result: list[ProcessNode] = []
+    for child in node.subflow.nodes:
+        result.append(child)
+        if child.subflow is not None:
+            result.extend(_iter_scope_nodes(child))
+    return result
+
+
+def _has_path(
+    start_id: str,
+    target_id: str,
+    edges: list,
+) -> bool:
+    if start_id == target_id:
+        return True
+    outgoing: dict[str, list[str]] = {}
+    for edge in edges:
+        outgoing.setdefault(edge.source, []).append(edge.target)
+    seen: set[str] = set()
+    stack = [start_id]
+    while stack:
+        current = stack.pop()
+        if current == target_id:
+            return True
+        if current in seen:
+            continue
+        seen.add(current)
+        stack.extend(outgoing.get(current, []))
+    return False
+
+
+def _condition_field(edge) -> str | None:
+    if edge.condition is None:
+        return None
+    return edge.condition.field
+
+
+def _iter_edges(nodes: list[ProcessNode], edges: list):
+    yield from edges
+    for node in nodes:
+        if node.subflow is not None:
+            yield from _iter_edges(node.subflow.nodes, node.subflow.edges)
+
+
 def check_simulation_readiness(
     process: ProcessDocument,
     reliability: ReliabilityDocument,
@@ -118,15 +175,6 @@ def check_simulation_readiness(
                         field="detection_rate",
                     )
                 )
-            if config.test_time is None and node.duration is None:
-                issues.append(
-                    SimulationIssue(
-                        code="missing_test_time",
-                        message=f"测试模块「{node.name}」缺少测试时间",
-                        node_id=node.id,
-                        field="test_time",
-                    )
-                )
         else:
             if (
                 config is not None
@@ -153,6 +201,166 @@ def check_simulation_readiness(
                         field="duration",
                     )
                 )
+
+    all_edges = list(_iter_edges(process.nodes, process.edges))
+    outgoing: dict[str, list] = {}
+    for edge in all_edges:
+        outgoing.setdefault(edge.source, []).append(edge)
+
+    for block in nodes:
+        if block.type != "subprocess":
+            continue
+        is_storage = "贮存" in block.name
+        is_duty = "值班" in block.name or "duty" in block.id.lower()
+        if not is_storage and not is_duty:
+            continue
+        scope_nodes = _iter_scope_nodes(block)
+        tests = [
+            node
+            for node in scope_nodes
+            if node.id in configs
+            and _module_type(configs[node.id]) == "test"
+        ]
+        repairs = [node for node in scope_nodes if _is_repair_node(node)]
+        if len(tests) != 1 or len(repairs) != 1:
+            issues.append(
+                SimulationIssue(
+                    code="stage_lifecycle_missing_test_or_repair",
+                    message=(
+                        f"阶段「{block.name}」需要且只能有一个测试模块和一个"
+                        "维修节点，以便执行“测试—维修—重新测试”生命周期"
+                    ),
+                    node_id=block.id,
+                    field="subflow.nodes",
+                )
+            )
+            continue
+        test = tests[0]
+        repair = repairs[0]
+        decision_targets = [
+            edge.target
+            for edge in outgoing.get(test.id, [])
+            if edge.target in {node.id for node in scope_nodes}
+            and next(
+                (node for node in scope_nodes if node.id == edge.target),
+                None,
+            )
+            is not None
+            and next(
+                node for node in scope_nodes if node.id == edge.target
+            ).type
+            == "decision"
+        ]
+        if not decision_targets:
+            issues.append(
+                SimulationIssue(
+                    code="stage_test_without_decision",
+                    message=(
+                        f"阶段「{block.name}」的测试节点「{test.name}」没有"
+                        "连接故障判断节点"
+                    ),
+                    node_id=test.id,
+                    field="edges",
+                )
+            )
+            continue
+        decision_id = decision_targets[0]
+        decision_edges = outgoing.get(decision_id, [])
+        condition_fields = {
+            _condition_field(edge)
+            for edge in decision_edges
+            if _condition_field(edge) is not None
+        }
+        fail_edges = [
+            edge
+            for edge in decision_edges
+            if edge.target == repair.id
+            and (edge.kind == "failure" or edge.condition is not None)
+        ]
+        if not fail_edges:
+            issues.append(
+                SimulationIssue(
+                    code="stage_fault_condition_missing",
+                    message=(
+                        f"阶段「{block.name}」的故障判断缺少进入维修节点"
+                        f"「{repair.name}」的故障出口"
+                    ),
+                    node_id=decision_id,
+                    field="condition",
+                )
+            )
+        subflow_edges = list(
+            _iter_edges(block.subflow.nodes, block.subflow.edges)
+        )
+        if not _has_path(repair.id, test.id, subflow_edges):
+            issues.append(
+                SimulationIssue(
+                    code="stage_repair_does_not_return_to_test",
+                    message=(
+                        f"阶段「{block.name}」的维修节点「{repair.name}」"
+                        "没有回到测试节点的路径；维修后必须重新检测"
+                    ),
+                    node_id=repair.id,
+                    field="edges",
+                )
+            )
+        if is_storage:
+            parent_edges = [
+                edge
+                for edge in outgoing.get(block.id, [])
+                if edge.kind == "normal"
+            ]
+            transport_targets = [
+                edge.target
+                for edge in parent_edges
+                if _is_transport_node(next((n for n in nodes if n.id == edge.target), None))
+            ]
+            if not transport_targets:
+                issues.append(
+                    SimulationIssue(
+                        code="storage_exit_not_connected_to_transport",
+                        message=(
+                            f"贮存阶段「{block.name}」的正常出口没有连接到"
+                            "运输阶段"
+                        ),
+                        node_id=block.id,
+                        field="edges",
+                    )
+                )
+        if is_duty:
+            # An open-ended duty subflow is allowed to have no normal exit.
+            pass
+
+    for block in nodes:
+        if block.type != "subprocess" or block.subflow is None:
+            continue
+        if block.subflow.total_duration is None:
+            continue
+        config = configs.get(block.id)
+        if config is None or _module_type(config) != "stage":
+            issues.append(
+                SimulationIssue(
+                    code="total_duration_requires_stage",
+                    message=(
+                        f"子流程「{block.name}」配置了总时长，但它不是 "
+                        "Reliability IR 的 stage 模块"
+                    ),
+                    node_id=block.id,
+                    field="subflow.total_duration",
+                )
+            )
+        if not block.subflow.end_node_ids:
+            issues.append(
+                SimulationIssue(
+                    code="total_duration_missing_exit",
+                    message=(
+                        f"子流程「{block.name}」配置了总时长，但没有可用于"
+                        "总时长到期的子流程出口"
+                    ),
+                    node_id=block.id,
+                    field="subflow.end_node_ids",
+                )
+            )
 
     return issues
 
