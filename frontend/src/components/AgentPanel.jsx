@@ -500,7 +500,7 @@ export default function AgentPanel({
           ref={textareaRef}
           value={input}
           placeholder={PLACEHOLDER}
-          rows={3}
+          rows={4}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
@@ -535,42 +535,6 @@ export default function AgentPanel({
         </div>
       </div>
 
-      <details className="process-library" open>
-        <summary>
-          <span>流程库</span>
-          <span className="library-count">{processes.length}</span>
-        </summary>
-        <div className="library-actions">
-          <button type="button" className="button compact" onClick={onNewProcess}>
-            新建流程
-          </button>
-          <button type="button" className="button compact" onClick={onImport}>
-            导入 JSON
-          </button>
-        </div>
-        <div className="process-list">
-          {processes.length === 0 && (
-            <p className="empty-library">还没有已保存流程。</p>
-          )}
-          {processes.map((process) => (
-            <button
-              type="button"
-              key={process.process_id}
-              className={`process-item ${
-                process.process_id === activeProcessId ? "active" : ""
-              }`}
-              onClick={() => onOpenProcess(process.process_id)}
-            >
-              <span className="process-name">{process.name}</span>
-              <span className="process-meta">
-                v{process.latest_version} · {process.node_count} 节点 ·{" "}
-                {process.edge_count} 连接
-              </span>
-              <span className="process-id">{process.process_id}</span>
-            </button>
-          ))}
-        </div>
-      </details>
     </aside>
   );
 }
