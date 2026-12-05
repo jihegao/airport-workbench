@@ -16,42 +16,42 @@
 
 ## 快速启动
 
-### 1. 启动后端和已构建前端
+### 1. 启动本地机场工作台
 
-```powershell
-cd C:\Users\woain\Desktop\reliability-flow-agent
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8001
 ```
 
-打开 <http://127.0.0.1:8000/>。
+打开 [机场模型](http://127.0.0.1:8001/#airport)。Pi 使用本机已有的 OpenCode Go 授权。
 
 前端构建产物位于 `web/`，FastAPI 会直接托管。
 
 ### 2. 重新构建前端
 
-```powershell
-cd C:\Users\woain\Desktop\reliability-flow-agent\frontend
+```sh
+cd frontend
 npm install
 npm run build
 ```
 
 ### 3. 前端开发模式
 
-终端 1：
+终端 1 在仓库根目录启动后端。
 
-```powershell
-cd C:\Users\woain\Desktop\reliability-flow-agent
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+```sh
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
 ```
 
-终端 2：
+终端 2 启动前端开发服务器。
 
-```powershell
-cd C:\Users\woain\Desktop\reliability-flow-agent\frontend
+```sh
+cd frontend
 npm run dev
 ```
 
-打开 <http://127.0.0.1:5173/>。Vite 会把 `/api` 和 `/health` 代理到 FastAPI。
+打开 [机场模型开发视图](http://127.0.0.1:5174/#airport)。Vite 将 `/api` 和 `/health` 代理到本仓库的 FastAPI 服务。
 
 ## 测试
 
