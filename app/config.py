@@ -1,9 +1,4 @@
-"""Application settings.
-
-Secrets are never embedded here. LLM credentials are resolved at runtime by the
-LLM provider module (Phase 5), either from the user's OpenCode auth store or
-from an explicitly configured environment variable.
-"""
+"""Airport service and Pi RPC settings."""
 
 from __future__ import annotations
 
@@ -53,7 +48,6 @@ class Settings:
     project_root: Path
     data_dir: Path
     web_dir: Path
-    experiments_dir: Path
     agent_session_dir: Path
     api_base_url: str
     llm_enabled: bool
@@ -61,7 +55,6 @@ class Settings:
     llm_model: str
     llm_base_url: str
     llm_auth_mode: str
-    opencode_auth_file: Path
     pi_cli_path: str | None
     pi_node_path: str | None
     pi_api_key: str | None
@@ -82,9 +75,6 @@ def get_settings() -> Settings:
         project_root=PROJECT_ROOT,
         data_dir=data_dir,
         web_dir=PROJECT_ROOT / "web",
-        experiments_dir=Path(
-            os.getenv("RFA_EXPERIMENTS_DIR", str(data_dir / "experiments"))
-        ),
         agent_session_dir=Path(
             os.getenv("RFA_AGENT_SESSION_DIR", str(data_dir / "agent_sessions"))
         ),
@@ -97,12 +87,6 @@ def get_settings() -> Settings:
             "https://opencode.ai/inference/go/openai/v1",
         ),
         llm_auth_mode=os.getenv("RFA_LLM_AUTH_MODE", "opencode-auth"),
-        opencode_auth_file=Path(
-            os.getenv(
-                "RFA_OPENCODE_AUTH_FILE",
-                str(Path.home() / ".local" / "share" / "opencode" / "auth.json"),
-            )
-        ),
         pi_cli_path=os.getenv("RFA_PI_CLI_PATH") or None,
         pi_node_path=os.getenv("RFA_PI_NODE_PATH") or None,
         pi_api_key=os.getenv("RFA_PI_API_KEY") or None,

@@ -119,3 +119,27 @@ def test_unknown_support_requirement_is_rejected(scenario):
     data["tasks"][0]["support_requirement"] = "unknown"
     with pytest.raises(ValidationError, match="未配置的保障要求"):
         AirportScenario.model_validate(data)
+
+
+def test_group_sortie_waits_for_both_aircraft_and_runs_support_steps_in_order(scenario):
+    data = scenario.model_dump()
+    transport = next(task for task in data["tasks"] if task["id"] == "TRANSPORT")
+    transport["aircraft_count"] = 2
+    data["tasks"] = [transport]
+    data["fault"].update(time=0, repair_minutes=1, inspection_minutes=1)
+    data["support_steps"] = {
+        "transport_preflight": [{"name": "检查", "minutes": 1}, {"name": "确认", "minutes": 1}],
+    }
+    result = run_airport(AirportScenario.model_validate(data))
+    dispatch, = _events(result, "task_dispatched", "TRANSPORT")
+    assert dispatch.data["aircraft_ids"] == ["AC-01", "AC-02"]
+    assert dispatch.time == 7
+    assert result.tasks["TRANSPORT"] == "completed"
+    assert result.aircraft == {"AC-01": "available", "AC-02": "available"}
+    steps = [event for event in result.events if event.event_type.startswith("support_step_")]
+    assert [(event.entity_id, event.data["step_number"], event.time) for event in steps] == [
+        ("AC-01", 1, 2), ("AC-01", 1, 3),
+        ("AC-01", 2, 3), ("AC-01", 2, 4),
+        ("AC-02", 1, 4), ("AC-02", 1, 5),
+        ("AC-02", 2, 5), ("AC-02", 2, 6),
+    ]

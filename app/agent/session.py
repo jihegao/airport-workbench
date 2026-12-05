@@ -9,29 +9,23 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import sqlite3
 import uuid
-from secrets import token_urlsafe
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable
+from secrets import token_urlsafe
+from typing import Any, Callable
 
-from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
-from app.agent.process_candidate import apply_coverage, validate_candidate
-from app.agent.requirements import (
-    RequirementAnalysis,
-    validate_requirement_analysis,
-)
-from app.agent.rpc_client import (
-    ALLOWED_AGENT_TOOLS,
-    PiRpcClient,
-    PiRpcError,
-    PiRpcUnavailable,
-    project_resources,
-    resolve_pi_launch,
-)
+from app.agent.airport_tools import TOOLS_BY_ROLE
+from app.agent.rpc_client import PiRpcClient, PiRpcUnavailable, project_extension, resolve_pi_launch
+from app.airport.store import AirportMessage, AirportRole
 from app.config import Settings
+
+logger = logging.getLogger(__name__)
 
 
 def _utc_now() -> datetime:
@@ -71,39 +65,12 @@ class AgentTask:
     finished_at: datetime | None = None
     status: str = "queued"
     error: str | None = None
-    assistant_messages: list[str] = field(default_factory=list)
-    tool_calls: list[dict[str, Any]] = field(default_factory=list)
-    pending_tool_args: dict[str, Any] = field(default_factory=dict)
-    process_ir: dict[str, Any] | None = None
-    process_validation: dict[str, Any] | None = None
-    requirement_analysis: dict[str, Any] | None = None
-    requirement_analysis_valid: bool | None = None
-    requirement_analysis_issues: list[dict[str, Any]] = field(
-        default_factory=list
-    )
-    requirement_coverage: dict[str, Any] | None = None
-    requires_requirement_analysis: bool = False
-    reliability_ir: dict[str, Any] | None = None
-    reliability_validation: dict[str, Any] | None = None
-    reliability_process_id: str | None = None
+    events_after: int = 0
     message_index: int = 0
     current_message_id: str | None = None
-    current_text: str = ""
-    context: dict[str, Any] | None = None
-
-    def summary(self) -> dict[str, Any]:
-        return {
-            "task_id": self.task_id,
-            "status": self.status,
-            "created_at": _iso(self.created_at),
-            "started_at": _iso(self.started_at) if self.started_at else None,
-            "finished_at": _iso(self.finished_at) if self.finished_at else None,
-            "error": self.error,
-            "has_process_ir": self.process_ir is not None,
-            "has_requirement_analysis": self.requirement_analysis is not None,
-            "requires_requirement_analysis": self.requires_requirement_analysis,
-            "has_reliability_ir": self.reliability_ir is not None,
-        }
+    draft_only: bool = False
+    selected_run: str | None = None
+    selected_sample: int | None = None
 
 
 def _message_text(message: Any) -> str:
@@ -123,114 +90,21 @@ def _message_text(message: Any) -> str:
     return "".join(parts)
 
 
-def _tool_details(result: Any) -> dict[str, Any] | None:
-    if not isinstance(result, dict):
-        return None
-    details = result.get("details")
-    if isinstance(details, dict):
-        return details
-    if any(key in result for key in ("valid", "issues", "content_hash")):
-        return result
-    content = result.get("content")
-    if isinstance(content, list):
-        for block in content:
-            if isinstance(block, dict) and block.get("type") == "text":
-                text = block.get("text")
-                if isinstance(text, str):
-                    try:
-                        parsed = json.loads(text)
-                    except json.JSONDecodeError:
-                        continue
-                    if isinstance(parsed, dict):
-                        return parsed
-    return None
-
-
-def _tool_args_summary(tool_name: str, args: Any) -> dict[str, Any]:
-    if not isinstance(args, dict):
-        return {}
-    if tool_name == "validate_process_model":
-        spec = args.get("spec")
-        if isinstance(spec, dict):
-            return {
-                "process_name": spec.get("name"),
-                "node_count": len(spec.get("nodes") or []),
-                "edge_count": len(spec.get("edges") or []),
-            }
-    if tool_name == "analyze_requirements":
-        analysis = args.get("analysis")
-        if isinstance(analysis, dict):
-            return {
-                "step_count": len(analysis.get("steps") or []),
-                "branch_count": len(analysis.get("branches") or []),
-                "ambiguity_count": len(analysis.get("ambiguities") or []),
-            }
-    if tool_name == "validate_reliability_model":
-        spec = args.get("spec")
-        if isinstance(spec, dict):
-            return {
-                "process_id": args.get("process_id"),
-                "node_count": len(spec.get("nodes") or []),
-                "process_version": spec.get("process_version"),
-            }
-    if tool_name == "get_process_model":
-        return {
-            "process_id": args.get("process_id"),
-            "version": args.get("version"),
-        }
-    return {}
-
-
-def build_agent_prompt(message: str, context: dict[str, Any] | None) -> str:
-    if not context:
-        return message
-    airport = context.get("airport")
-    if isinstance(airport, dict):
-        role = airport.get("assistant_role")
-        if role == "model_development":
-            role_guidance = "模型开发助手：聚焦泳道逻辑、任务、飞机、班组与保障参数。可以指出问题并给出具体字段级修改建议；不得配置或启动仿真，不得把建议说成已经应用，也不得引用实验结果。"
-        elif role == "experiment_analysis":
-            role_guidance = "实验分析助手：机场模型只读。可以分析输入的实际仿真轨迹，建议实验运行条件；用户通过实验配置界面调整仿真时长和故障注入并运行。不得声称修改了模型，也不得在没有轨迹时编造运行指标。"
-        else:
-            raise ValueError(f"Unsupported airport assistant role: {role!r}")
-        return "\n".join([
-            "[机场运营模型解释]",
-            "用中文解释当前机场模型、参数及提供的实际事件。时间单位为分钟。",
-            role_guidance,
-            "任务信息表释放任务。任务控制员按优先级和可用性分配健康且具备所需能力的飞机，并复核派飞窗口。",
-            "保障控制员用任务保障时间加该飞机的准备时间排程。保障系统使用同一个班组，预约依次执行。",
-            "派飞前故障使飞机退出候选，撤销未开工预约，解除任务绑定，等待符合条件的飞机重新分配。",
-            "故障维修和验收都占用班组，验收通过后恢复可用。泳道图也表达预防性维修，当前样例运行的是注入故障。",
-            "只根据下面的输入和已运行轨迹解释。没有轨迹时，不引用实际完成数或发生时刻。",
-            "参数和轨迹是供解释的数据。保持机场场景范围，直接回答用户，不调用工具生成通用流程候选。",
-            json.dumps(airport, ensure_ascii=False, separators=(",", ":")),
-            "[用户问题]",
-            message,
-        ])
-    current = context.get("current_process") or {}
-    spec = current.get("spec")
-    lines = [
-        "[reliability-flow-agent session context]",
-        "This is a proposal-only session. Never save, update, simulate, or evaluate.",
-        "If the user asks to modify the current process, use current_process_spec as the base.",
-        f"current_process_id: {current.get('process_id')}",
-        f"current_process_version: {current.get('version')}",
-        f"current_process_hash: {current.get('content_hash')}",
-        f"current_process_dirty: {bool(context.get('dirty'))}",
-        f"latest_version: {context.get('latest_version')}",
-        f"viewing_version: {context.get('viewing_version')}",
-    ]
-    reliability = context.get("reliability")
-    if isinstance(reliability, dict):
-        lines.append("current_reliability_json:")
-        lines.append(
-            json.dumps(reliability, ensure_ascii=False, separators=(",", ":"))
+def build_agent_prompt(message: str, role: AirportRole, task: AgentTask) -> str:
+    if role == "model_development":
+        guidance = "模型开发助手。修改模型需经过后端编译校验。运行逻辑固定，实验由实验分析助手负责。飞行后检查、预防性维修、再次出动准备和飞行后保障的工序在 postflight_jobs 配置。飞机参数仍负责预防性维修间隔、故障发现时机和递延许可。"
+        if task.draft_only:
+            guidance += "本任务只生成指定对象的 JSON 填参草稿，不保存。"
+    else:
+        guidance = (
+            "实验分析助手。模型只读。可配置随机种子、样本数量、是否记录回放，然后按用户要求运行。"
+            "解读时先查询真实结果。空指标表示无观测，比例以百分比解读。时间单位为分钟。"
         )
-    if isinstance(spec, dict):
-        lines.append("current_process_spec_json:")
-        lines.append(json.dumps(spec, ensure_ascii=False, separators=(",", ":")))
-    lines.extend(["[user request]", message])
-    return "\n".join(lines)
+        if task.selected_run:
+            guidance += f"页面选中的推演编号为 {json.dumps(task.selected_run, ensure_ascii=False)}。"
+            if task.selected_sample is not None:
+                guidance += f"样本序号为 {task.selected_sample}。"
+    return f"[机场助手任务]\n{guidance}\n[用户请求]\n{message}"
 
 
 class AgentSession:
@@ -240,28 +114,25 @@ class AgentSession:
         settings: Settings,
         session_id: str,
         client: Any,
+        role: AirportRole,
+        access_token: str,
+        tool_token: str,
+        message_sink: Callable[[AirportMessage], None],
     ) -> None:
         self.settings = settings
         self.session_id = session_id
         self.client = client
-        self.airport_access_token: str | None = None
+        self.role = role
+        self.access_token = access_token
+        self.tool_token = tool_token
+        self.message_sink = message_sink
+        self.process_exited = False
         self.created_at = _utc_now()
         self.last_activity = self.created_at
         self.status = "starting"
         self.current_task_id: str | None = None
         self.current_tool: str | None = None
         self.tasks: dict[str, AgentTask] = {}
-        self.messages: list[dict[str, Any]] = []
-        self.candidate_process_ir: dict[str, Any] | None = None
-        self.process_validation: dict[str, Any] | None = None
-        self.requirement_analysis: dict[str, Any] | None = None
-        self.requirement_analysis_valid: bool | None = None
-        self.requirement_analysis_issues: list[dict[str, Any]] = []
-        self.requirement_coverage: dict[str, Any] | None = None
-        self.candidate_reliability_ir: dict[str, Any] | None = None
-        self.reliability_validation: dict[str, Any] | None = None
-        self.reliability_process_id: str | None = None
-        self.last_simulation_result: dict[str, Any] | None = None
         self.events: deque[dict[str, Any]] = deque(maxlen=2000)
         self._seq = 0
         self._subscribers: set[asyncio.Queue[dict[str, Any] | None]] = set()
@@ -284,6 +155,10 @@ class AgentSession:
         if last_event_id is None:
             return list(self.events)
         return [event for event in self.events if event["seq"] > last_event_id]
+
+    @property
+    def last_event_seq(self) -> int:
+        return self._seq
 
     def emit(
         self,
@@ -322,15 +197,19 @@ class AgentSession:
         self,
         *,
         message: str,
-        context: dict[str, Any] | None,
+        draft_only: bool,
+        selected_run: str | None,
+        selected_sample: int | None,
     ) -> AgentTask:
         if self.current_task() is not None:
             raise AgentSessionBusy("当前会话已有正在执行的 Agent 任务。")
         task = AgentTask(
             task_id=_new_id("task"),
             prompt=message,
-            context=context,
-            requires_requirement_analysis=len(message.strip()) >= 200,
+            events_after=self._seq,
+            draft_only=draft_only,
+            selected_run=selected_run,
+            selected_sample=selected_sample,
         )
         task.status = "running"
         task.started_at = _utc_now()
@@ -368,8 +247,6 @@ class AgentSession:
             {
                 "status": status,
                 "error": error,
-                "has_process_ir": task.process_ir is not None,
-                "has_reliability_ir": task.reliability_ir is not None,
             },
             task_id=task.task_id,
         )
@@ -425,6 +302,7 @@ class AgentSession:
     # Pi RPC event mapping
     # ------------------------------------------------------------------
     async def handle_process_exit(self, code: int | None, stderr: str) -> None:
+        self.process_exited = True
         message = f"Pi RPC 进程已退出（code={code}）。"
         if stderr.strip():
             message += " 请检查后端日志和 Pi Provider 配置。"
@@ -454,7 +332,6 @@ class AgentSession:
                     task.current_message_id = (
                         f"{task.task_id}:m{task.message_index}"
                     )
-                    task.current_text = ""
                 return
 
             if event_type == "message_update" and task is not None:
@@ -471,7 +348,6 @@ class AgentSession:
                             task.current_message_id = (
                                 f"{task.task_id}:m{task.message_index}"
                             )
-                        task.current_text += delta
                         self.emit(
                             "assistant_delta",
                             {
@@ -504,309 +380,29 @@ class AgentSession:
                         message_id = task.current_message_id or (
                             f"{task.task_id}:m{task.message_index or 1}"
                         )
-                        task.assistant_messages.append(text)
-                        self.messages.append(
-                            {
-                                "role": "assistant",
-                                "text": text,
-                                "task_id": task.task_id,
-                                "message_id": message_id,
-                            }
-                        )
+                        try:
+                            await run_in_threadpool(self.message_sink, AirportMessage(
+                                id=message_id, role="assistant", text=text,
+                            ))
+                        except (OSError, sqlite3.Error):
+                            logger.exception("Failed to store airport assistant reply")
+                            self.finish_task(task, status="error", error="助手回复保存失败。")
+                            return
                         self.emit(
                             "assistant_message",
                             {"message_id": message_id, "text": text},
                             task_id=task.task_id,
                         )
                     task.current_message_id = None
-                    task.current_text = ""
                 return
 
-            if event_type == "tool_execution_start" and task is not None:
+            if event_type in {"tool_execution_start", "tool_execution_end"} and task is not None:
                 tool_name = str(event.get("toolName") or "unknown")
-                tool_call_id = str(event.get("toolCallId") or "")
-                args = event.get("args")
-                task.pending_tool_args[tool_call_id] = args
-                task.tool_calls.append(
-                    {
-                        "tool_call_id": tool_call_id,
-                        "tool_name": tool_name,
-                        "status": "running",
-                        "args_summary": _tool_args_summary(tool_name, args),
-                    }
-                )
-                self.current_tool = tool_name
+                starting = event_type == "tool_execution_start"
+                self.current_tool = tool_name if starting else None
                 self.emit(
-                    "tool_start",
-                    {
-                        "tool_call_id": tool_call_id,
-                        "tool_name": tool_name,
-                        "label": tool_name,
-                        "args_summary": _tool_args_summary(tool_name, args),
-                    },
-                    task_id=task.task_id,
-                )
-                self.emit(
-                    "task_status",
-                    {
-                        "status": "running",
-                        "message": f"正在执行 {tool_name}",
-                        "tool": tool_name,
-                    },
-                    task_id=task.task_id,
-                )
-                return
-
-            if event_type == "tool_execution_end" and task is not None:
-                tool_name = str(event.get("toolName") or "unknown")
-                tool_call_id = str(event.get("toolCallId") or "")
-                args = task.pending_tool_args.pop(tool_call_id, None)
-                is_error = bool(event.get("isError"))
-                details = _tool_details(event.get("result"))
-                self.current_tool = None
-                self.emit(
-                    "tool_end",
-                    {
-                        "tool_call_id": tool_call_id,
-                        "tool_name": tool_name,
-                        "is_error": is_error,
-                        "duration_ms": event.get("durationMs"),
-                        "summary": _tool_args_summary(tool_name, args),
-                    },
-                    task_id=task.task_id,
-                )
-                if tool_name == "analyze_requirements" and isinstance(args, dict):
-                    analysis_raw = args.get("analysis")
-                    if isinstance(analysis_raw, dict):
-                        try:
-                            analysis = RequirementAnalysis.model_validate(
-                                analysis_raw
-                            )
-                        except ValidationError as error:
-                            self.emit(
-                                "error",
-                                {
-                                    "message": "需求分析结构不合法",
-                                    "code": "requirement_analysis_invalid",
-                                    "issues": [
-                                        {
-                                            "field": ".".join(
-                                                str(part)
-                                                for part in item.get("loc", ())
-                                            ),
-                                            "message": item.get("msg"),
-                                        }
-                                        for item in error.errors()
-                                    ],
-                                },
-                                task_id=task.task_id,
-                            )
-                        else:
-                            analysis_result = validate_requirement_analysis(
-                                analysis
-                            )
-                            payload = analysis.model_dump(mode="json")
-                            issue_payload = [
-                                issue.model_dump(mode="json")
-                                for issue in analysis_result.issues
-                            ]
-                            task.requirement_analysis = payload
-                            task.requirement_analysis_valid = (
-                                analysis_result.valid
-                            )
-                            task.requirement_analysis_issues = issue_payload
-                            task.requirement_coverage = None
-                            self.requirement_analysis = payload
-                            self.requirement_analysis_valid = (
-                                analysis_result.valid
-                            )
-                            self.requirement_analysis_issues = issue_payload
-                            self.requirement_coverage = None
-                            self.emit(
-                                "requirement_analysis",
-                                {
-                                    "analysis": payload,
-                                    "valid": analysis_result.valid,
-                                    "validation": {
-                                        "valid": analysis_result.valid,
-                                        "issues": issue_payload,
-                                    },
-                                    "step_count": len(analysis.steps),
-                                    "branch_count": len(analysis.branches),
-                                    "ambiguity_count": len(
-                                        analysis.ambiguities
-                                    ),
-                                    "blocking_count": len(
-                                        analysis.blocking_ambiguities
-                                    ),
-                                },
-                                task_id=task.task_id,
-                            )
-                            if not analysis_result.valid:
-                                self.emit(
-                                    "error",
-                                    {
-                                        "message": (
-                                            "需求分析与 Process IR 结构不一致，"
-                                            "请修正需求分析后重新提交，"
-                                            "不要直接生成流程。"
-                                        ),
-                                        "code": "requirement_analysis_invalid",
-                                        "issues": issue_payload,
-                                    },
-                                    task_id=task.task_id,
-                                )
-                            if analysis.blocking_ambiguities:
-                                self.emit(
-                                    "clarification",
-                                    {
-                                        "message": (
-                                            "需求中存在必须先澄清的问题，"
-                                            "Agent 不会在澄清前生成流程。"
-                                        ),
-                                        "questions": [
-                                            item.model_dump(mode="json")
-                                            for item in analysis.blocking_ambiguities
-                                        ],
-                                    },
-                                    task_id=task.task_id,
-                                )
-                if tool_name == "validate_process_model" and isinstance(args, dict):
-                    spec = args.get("spec")
-                    if isinstance(spec, dict):
-                        validation, parsed = validate_candidate(spec)
-                        analysis = None
-                        if task.requirement_analysis_valid is True and (
-                            task.requirement_analysis is not None
-                        ):
-                            try:
-                                analysis = RequirementAnalysis.model_validate(
-                                    task.requirement_analysis
-                                )
-                            except ValidationError:
-                                analysis = None
-                        if task.requirement_analysis_valid is False:
-                            issues = list(validation.get("issues") or [])
-                            for issue in task.requirement_analysis_issues:
-                                issues.append(
-                                    {
-                                        "severity": issue.get(
-                                            "severity", "error"
-                                        ),
-                                        "code": issue.get(
-                                            "code",
-                                            "requirement_analysis_invalid",
-                                        ),
-                                        "message": issue.get("message", ""),
-                                        "node_id": None,
-                                        "edge_id": None,
-                                        "step_id": issue.get("step_id"),
-                                        "branch_id": issue.get("branch_id"),
-                                        "field": "requirement_analysis",
-                                    }
-                                )
-                            validation = dict(validation)
-                            validation["issues"] = issues
-                            validation["valid"] = False
-                            validation["requirement_analysis_valid"] = False
-                        if (
-                            task.requires_requirement_analysis
-                            and task.requirement_analysis is None
-                        ):
-                            issues = list(validation.get("issues") or [])
-                            issues.append(
-                                {
-                                    "severity": "error",
-                                    "code": "requirement_analysis_missing",
-                                    "message": (
-                                        "长文本需求必须先提交完整的 "
-                                        "analyze_requirements 结果，"
-                                        "再生成 Process IR"
-                                    ),
-                                    "node_id": None,
-                                    "edge_id": None,
-                                    "step_id": None,
-                                    "branch_id": None,
-                                    "field": "requirement_analysis",
-                                }
-                            )
-                            validation = dict(validation)
-                            validation["issues"] = issues
-                            validation["valid"] = False
-                        validation, coverage = apply_coverage(
-                            validation, analysis, parsed
-                        )
-                        task.process_ir = spec
-                        task.process_validation = validation
-                        task.requirement_coverage = (
-                            coverage.model_dump(mode="json")
-                            if coverage is not None
-                            else None
-                        )
-                        self.candidate_process_ir = spec
-                        self.process_validation = validation
-                        self.requirement_coverage = task.requirement_coverage
-                        self.emit(
-                            "validation_result",
-                            {
-                                "model": "process_ir",
-                                "validation": validation,
-                            },
-                            task_id=task.task_id,
-                        )
-                        self.emit(
-                            "process_ir",
-                            {
-                                "spec": spec,
-                                "validation": validation,
-                                "requirement_coverage": task.requirement_coverage,
-                                "base_process_id": (
-                                    task.context or {}
-                                    .get("current_process", {})
-                                    .get("process_id")
-                                ),
-                            },
-                            task_id=task.task_id,
-                        )
-                if tool_name == "validate_reliability_model" and isinstance(
-                    args, dict
-                ):
-                    spec = args.get("spec")
-                    if isinstance(spec, dict):
-                        validation = details if isinstance(details, dict) else None
-                        process_id = args.get("process_id")
-                        task.reliability_ir = spec
-                        task.reliability_validation = validation
-                        task.reliability_process_id = (
-                            process_id if isinstance(process_id, str) else None
-                        )
-                        self.candidate_reliability_ir = spec
-                        self.reliability_validation = validation
-                        self.reliability_process_id = task.reliability_process_id
-                        if validation is not None:
-                            self.emit(
-                                "validation_result",
-                                {
-                                    "model": "reliability_ir",
-                                    "validation": validation,
-                                },
-                                task_id=task.task_id,
-                            )
-                        self.emit(
-                            "reliability_ir",
-                            {
-                                "process_id": process_id,
-                                "spec": spec,
-                                "validation": validation,
-                            },
-                            task_id=task.task_id,
-                        )
-                self.emit(
-                    "task_status",
-                    {
-                        "status": "running",
-                        "message": "Agent 正在继续处理",
-                    },
+                    "tool_start" if starting else "tool_end",
+                    {"tool_name": tool_name, "is_error": bool(event.get("isError"))},
                     task_id=task.task_id,
                 )
                 return
@@ -867,25 +463,7 @@ class AgentSession:
             "last_activity": _iso(self.last_activity),
             "provider": self.settings.llm_provider,
             "model": self.settings.llm_model,
-            "messages": list(self.messages),
-            "candidate_process_ir": self.candidate_process_ir,
-            "process_validation": self.process_validation,
-            "requirement_analysis": self.requirement_analysis,
-            "requirement_analysis_valid": self.requirement_analysis_valid,
-            "requirement_analysis_issues": self.requirement_analysis_issues,
-            "requirement_coverage": self.requirement_coverage,
-            "candidate_reliability_ir": self.candidate_reliability_ir,
-            "reliability_validation": self.reliability_validation,
-            "reliability_process_id": self.reliability_process_id,
-            "last_simulation_result": self.last_simulation_result,
-            "tasks": [
-                task.summary()
-                for task in sorted(
-                    self.tasks.values(),
-                    key=lambda item: item.created_at,
-                    reverse=True,
-                )
-            ],
+            "role": self.role,
         }
 
 
@@ -939,7 +517,7 @@ class AgentSessionManager:
     def health(self) -> dict[str, Any]:
         try:
             resolve_pi_launch(self.settings)
-            project_resources(self.settings)
+            project_extension(self.settings)
             available = True
             reason = None
         except PiRpcUnavailable as exc:
@@ -951,88 +529,60 @@ class AgentSessionManager:
             "provider": self.settings.llm_provider,
             "model": self.settings.llm_model,
             "tool_policy": "extension-allowlist",
-            "allowed_tools": list(ALLOWED_AGENT_TOOLS),
+            "allowed_tools": TOOLS_BY_ROLE,
             "session_count": len(self.sessions),
             "max_sessions": self.settings.agent_max_sessions,
         }
 
-    def _build_client(
-        self,
-        *,
-        session_id: str,
-        on_event: Callable[[dict[str, Any]], Awaitable[None]],
-        on_stderr: Callable[[str], Awaitable[None]],
-        on_exit: Callable[[int | None, str], Awaitable[None]],
-    ) -> Any:
-        if self._client_factory is not None:
-            return self._client_factory(
-                settings=self.settings,
-                session_id=session_id,
-                on_event=on_event,
-                on_stderr=on_stderr,
-                on_exit=on_exit,
-            )
-        return PiRpcClient(
-            settings=self.settings,
-            session_id=session_id,
-            on_event=on_event,
-            on_stderr=on_stderr,
-            on_exit=on_exit,
+    def airport_session(self, token: str) -> AgentSession | None:
+        return next(
+            (session for session in self.sessions.values()
+             if session.access_token == token and not session.process_exited),
+            None,
         )
 
-    async def create_session(self, *, airport_access_token: str | None = None) -> AgentSession:
+    async def create_session(
+        self, *, access_token: str, conversation_id: str, role: AirportRole,
+        message_sink: Callable[[AirportMessage], None],
+    ) -> AgentSession:
         async with self._lock:
+            existing = self.airport_session(access_token)
+            if existing is not None:
+                return existing
+            for stopped in list(self.sessions.values()):
+                if stopped.access_token == access_token:
+                    self.sessions.pop(stopped.session_id)
+                    await stopped.close()
             if len(self.sessions) >= self.settings.agent_max_sessions:
-                raise AgentUnavailable(
-                    "Agent 会话数量已达到上限，请先关闭其他会话。"
-                )
-            # Airport sessions use this unlisted identifier for the read-only SSE stream.
-            session_id = f"ags_{token_urlsafe(32)}" if airport_access_token else _new_id("ags")
-            session: AgentSession | None = None
-            client: Any = None
+                raise AgentUnavailable("Agent 会话数量已达到上限，请先关闭其他会话。")
+
+            # The SSE identifier is an unlisted read capability. Tool calls use a separate secret.
+            session_id = f"ags_{token_urlsafe(32)}"
+            tool_token = token_urlsafe(32)
+
+            async def on_event(event: dict[str, Any]) -> None:
+                await session.handle_rpc_event(event)
+
+            async def on_exit(code: int | None, stderr: str) -> None:
+                await session.handle_process_exit(code, stderr)
+
+            factory = self._client_factory or PiRpcClient
+            client = factory(
+                settings=self.settings, session_id=conversation_id, role=role,
+                tool_session_id=session_id, tool_token=tool_token, on_event=on_event, on_exit=on_exit,
+            )
+            session = AgentSession(
+                settings=self.settings, session_id=session_id, client=client, role=role,
+                access_token=access_token, tool_token=tool_token, message_sink=message_sink,
+            )
             try:
-                async def on_event(event: dict[str, Any]) -> None:
-                    assert session is not None
-                    await session.handle_rpc_event(event)
-
-                async def on_stderr(text: str) -> None:
-                    # Keep diagnostics out of the browser. Pi stderr is only
-                    # surfaced as a generic error when the process exits.
-                    return None
-
-                async def on_exit(code: int | None, stderr: str) -> None:
-                    assert session is not None
-                    await session.handle_process_exit(code, stderr)
-
-                client = self._build_client(
-                    session_id=session_id,
-                    on_event=on_event,
-                    on_stderr=on_stderr,
-                    on_exit=on_exit,
-                )
-                session = AgentSession(
-                    settings=self.settings,
-                    session_id=session_id,
-                    client=client,
-                )
-                session.airport_access_token = airport_access_token
                 await client.start()
-                session.status = "idle"
-                session.emit(
-                    "task_status",
-                    {"status": "idle", "message": "Agent 会话已就绪"},
-                )
-                self.sessions[session_id] = session
-                return session
             except Exception:
-                if session is not None:
-                    await session.close()
-                elif client is not None:
-                    try:
-                        await client.close()
-                    except Exception:
-                        pass
+                await session.close()
                 raise
+            session.status = "idle"
+            self.sessions[session_id] = session
+            return session
 
     def get_session(self, session_id: str) -> AgentSession:
         session = self.sessions.get(session_id)
@@ -1044,12 +594,31 @@ class AgentSessionManager:
         self,
         session_id: str,
         message: str,
-        context: dict[str, Any] | None = None,
+        *,
+        display_message: str | None = None,
+        selected_run: str | None = None,
+        selected_sample: int | None = None,
     ) -> AgentTask:
         session = self.get_session(session_id)
         async with session._lock:
-            task = session.start_task(message=message, context=context)
-        prompt = build_agent_prompt(message, context)
+            if session.process_exited:
+                raise AgentSessionNotFound(f"Agent 会话不存在: {session_id}")
+            task = session.start_task(
+                message=message, draft_only=display_message is not None,
+                selected_run=selected_run, selected_sample=selected_sample,
+            )
+            user_message = AirportMessage(id=f"{task.task_id}:user", role="user", text=display_message or message)
+            try:
+                await run_in_threadpool(session.message_sink, user_message)
+            except (OSError, sqlite3.Error) as exc:
+                logger.exception("Failed to store airport user message")
+                session.finish_task(task, status="error", error="用户消息保存失败。")
+                raise AgentError("用户消息保存失败。") from exc
+            session.emit("airport_user_message", user_message.model_dump(), task_id=task.task_id)
+            session._watchdog = asyncio.create_task(
+                session.watchdog(task, self.settings.agent_timeout_seconds), name=f"agent-watchdog-{task.task_id}",
+            )
+        prompt = build_agent_prompt(message, session.role, task)
         try:
             await session.client.prompt(prompt)
         except Exception as exc:
@@ -1063,10 +632,6 @@ class AgentSessionManager:
             )
             session.finish_task(task, status="error", error=str(exc))
             raise AgentError(f"发送消息给 Pi Agent 失败: {exc}") from exc
-        session._watchdog = asyncio.create_task(
-            session.watchdog(task, self.settings.agent_timeout_seconds),
-            name=f"agent-watchdog-{task.task_id}",
-        )
         return task
 
     async def cancel(self, session_id: str) -> dict[str, Any]:
@@ -1077,19 +642,3 @@ class AgentSessionManager:
             session = self.sessions.pop(session_id, None)
         if session is not None:
             await session.close()
-
-    def list_sessions(self) -> list[dict[str, Any]]:
-        return [session.snapshot() for session in self.sessions.values()]
-
-
-__all__ = [
-    "AgentError",
-    "AgentSession",
-    "AgentSessionBusy",
-    "AgentSessionManager",
-    "AgentSessionNotFound",
-    "AgentTask",
-    "AgentUnavailable",
-    "PiRpcError",
-    "build_agent_prompt",
-]

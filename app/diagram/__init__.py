@@ -1,1 +1,0 @@
-"""Process IR diagram generation."""

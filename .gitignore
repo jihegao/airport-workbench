@@ -24,6 +24,7 @@ data/experiments/*.json
 
 # Agent session logs
 data/agent_sessions/
+data/airport/
 
 # Node.js dependencies (any directory)
 node_modules/

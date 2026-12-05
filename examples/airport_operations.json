@@ -2,8 +2,31 @@
   "end": 14,
   "crew_id": "GROUND-1",
   "aircraft": [
-    { "id": "AC-01", "preparation_minutes": { "transport": 0 } },
-    { "id": "AC-02", "preparation_minutes": { "patrol": 0, "transport": 1 } }
+    {
+      "id": "AC-01",
+      "preparation_minutes": { "transport": 0 },
+      "postflight": { "inspection_minutes": 1, "turnaround_minutes": 1, "servicing_minutes": 1 },
+      "reliability": {
+        "mtbf_minutes": 120, "mttr_minutes": 4,
+        "spare_hit_rate": 0.9, "spare_delay_minutes": 6,
+        "test_minutes": 1, "test_pass_rate": 0.95
+      }
+    },
+    {
+      "id": "AC-02",
+      "preparation_minutes": { "patrol": 0, "transport": 1 },
+      "postflight": {
+        "inspection_minutes": 1, "preventive_interval_minutes": 3, "preventive_minutes": 1,
+        "turnaround_minutes": 1, "servicing_minutes": 1
+      },
+      "components": {
+        "发动机": {
+          "mtbf_minutes": 200, "mttr_minutes": 5,
+          "spare_hit_rate": 0.85, "spare_delay_minutes": 8,
+          "test_minutes": 1, "test_pass_rate": 0.95
+        }
+      }
+    }
   ],
   "tasks": [
     {
@@ -29,6 +52,25 @@
     "patrol_preflight": 2,
     "transport_preflight": 2
   },
+  "postflight_jobs": {
+    "check": [
+      { "name": "检查外观与告警", "minutes": 1, "personnel": 1, "resources": { "地面测试设备": 1 } },
+      { "name": "记录检查结果", "minutes": 1, "personnel": 1 }
+    ],
+    "preventive": [
+      { "name": "执行到期维护", "minutes": 1, "personnel": 2, "resources": { "地面测试设备": 1 } }
+    ],
+    "turnaround": [
+      { "name": "补充再次出动准备", "minutes": 1, "personnel": 1 }
+    ],
+    "servicing": [
+      { "name": "完成飞行后保障", "minutes": 1, "personnel": 1 }
+    ]
+  },
+  "personnel_capacity": 2,
+  "resource_capacity": { "地面测试设备": 1 },
+  "repair_personnel": 2,
+  "repair_resources": { "地面测试设备": 1 },
   "fault": {
     "time": 1,
     "aircraft_id": "AC-01",

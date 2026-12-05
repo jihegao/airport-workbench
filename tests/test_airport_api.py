@@ -1,8 +1,10 @@
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.config import get_settings
+from app.main import app, create_app
 from app.simulation.airport import AirportResult
 
 
@@ -67,3 +69,36 @@ def test_airport_roles_cannot_cross_mutation_boundaries():
     assert client.put("/api/airport/model", json=model, headers=analyst).status_code == 403
     assert client.put("/api/airport/model", json={**model, **experiment}, headers=developer).status_code == 422
     assert client.post("/api/airport/simulate", json={**model, **experiment}, headers=analyst).status_code == 422
+
+
+def test_delete_history_is_workspace_scoped_and_removes_sample_traces(tmp_path):
+    settings = replace(get_settings(), data_dir=tmp_path, agent_session_dir=tmp_path / "pi")
+    client = TestClient(create_app(settings=settings))
+    _, experiment, roles = new_workspace(client)
+    _, _, outsider = new_workspace(client)
+    auth = roles["experiment_analysis"]
+
+    legacy = client.post("/api/airport/simulate", json=experiment, headers=auth)
+    assert legacy.status_code == 200
+    legacy_id = legacy.headers["X-Airport-Run-Id"]
+    batch_settings = {"random_seed": 12, "sample_count": 2, "record_replay": True}
+    batch = client.post("/api/airport/batches", json=batch_settings, headers=auth)
+    assert batch.status_code == 201
+    batch_id = batch.json()["id"]
+    batch_delete = f"/api/airport/history/{batch_id}"
+    sample = f"/api/airport/batches/{batch_id}/samples/2"
+
+    assert client.delete(batch_delete).status_code == 401
+    assert client.delete(batch_delete, headers=roles["model_development"]).status_code == 403
+    assert client.delete(batch_delete, headers=outsider["experiment_analysis"]).status_code == 404
+    assert client.get(sample, headers=auth).status_code == 200
+    assert client.delete(batch_delete, headers=auth).status_code == 204
+    assert client.delete(batch_delete, headers=auth).status_code == 404
+    assert client.get(sample, headers=auth).status_code == 404
+    assert client.get(f"/api/airport/runs/{legacy_id}", headers=auth).status_code == 200
+    assert client.delete(f"/api/airport/history/{legacy_id}", headers=auth).status_code == 204
+
+    reopened = TestClient(create_app(settings=settings))
+    assert reopened.get("/api/airport/batches", headers=auth).json() == []
+    assert reopened.get("/api/airport/runs", headers=auth).json() == []
+    assert reopened.get("/api/airport/workspaces/current", headers=auth).json()["experiment_settings"] == batch_settings

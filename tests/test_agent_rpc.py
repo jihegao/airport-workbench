@@ -1,20 +1,22 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import sys
 from dataclasses import replace
 
 import pytest
 
 from app.agent.rpc_client import (
-    ALLOWED_AGENT_TOOLS,
     PiRpcClient,
     PiRpcUnavailable,
-    project_resources,
+    project_extension,
 )
+from app.agent.airport_tools import TOOLS_BY_ROLE
 from app.config import get_settings
 
 
-def _client(tmp_path, *, api_key: str | None = None) -> PiRpcClient:
+def _client(tmp_path, *, api_key: str | None = None, role="model_development") -> PiRpcClient:
     settings = replace(
         get_settings(),
         pi_cli_path=sys.executable,
@@ -29,6 +31,8 @@ def _client(tmp_path, *, api_key: str | None = None) -> PiRpcClient:
     return PiRpcClient(
         settings=settings,
         session_id="ags_000000000000",
+        role=role,
+        tool_session_id="stream-id", tool_token="tool-secret",
         on_event=on_event,
     )
 
@@ -43,16 +47,14 @@ def test_rpc_command_enforces_project_tools_and_resources(tmp_path) -> None:
     assert "--no-extensions" in command
     assert "--extension" in command
     extension = command[command.index("--extension") + 1]
-    assert extension.endswith("get-project-capabilities.ts")
+    assert extension.endswith("airport-tools.ts")
     assert "--no-skills" in command
-    assert "--skill" in command
-    skill = command[command.index("--skill") + 1]
-    assert skill.endswith("reliability-flow-modeling")
+    assert "--skill" not in command
     assert "--no-builtin-tools" in command
     assert "--no-mcp" in command
     assert "--no-context-files" in command
     tools = command[command.index("--tools") + 1].split(",")
-    assert tuple(tools) == ALLOWED_AGENT_TOOLS
+    assert tuple(tools) == TOOLS_BY_ROLE["model_development"]
     assert "bash" not in tools
     assert "powershell" not in tools
     assert "write" not in tools
@@ -61,17 +63,27 @@ def test_rpc_command_enforces_project_tools_and_resources(tmp_path) -> None:
     assert command[command.index("--api-key") + 1] == "secret-test-key"
 
 
+
+def test_experiment_tools_use_separate_capability_and_cannot_edit_model(tmp_path):
+    client = _client(tmp_path, role="experiment_analysis")
+    command = client._command()
+    tools = command[command.index("--tools") + 1].split(",")
+    assert tuple(tools) == TOOLS_BY_ROLE["experiment_analysis"]
+    assert "update_airport_model" not in tools
+    assert "tool-secret" not in command
+    assert client._env()["RFA_AIRPORT_TOOL_TOKEN"] == "tool-secret"
+    assert client._env()["RFA_AIRPORT_TOOL_SESSION"] == "stream-id"
+
+
 def test_rpc_command_omits_api_key_when_not_configured(tmp_path) -> None:
     command = _client(tmp_path)._command()
     assert "--api-key" not in command
 
 
-def test_project_resources_fail_closed_when_missing(tmp_path) -> None:
+def test_project_extension_fails_closed_when_missing(tmp_path) -> None:
     settings = replace(get_settings(), project_root=tmp_path)
     with pytest.raises(PiRpcUnavailable):
-        project_resources(settings)
-import asyncio
-import json
+        project_extension(settings)
 
 
 class _FakeStdout:
@@ -121,6 +133,8 @@ def _read_events(
     client = PiRpcClient(
         settings=settings,
         session_id="ags_000000000000",
+        role="model_development",
+        tool_session_id="stream-id", tool_token="tool-secret",
         on_event=on_event,
     )
     process = _FakeProcess(data, chunk_size)
@@ -251,6 +265,8 @@ def test_rpc_reader_handles_real_subprocess_line_over_64k(tmp_path) -> None:
         client = PiRpcClient(
             settings=settings,
             session_id="ags_000000000000",
+            role="model_development",
+            tool_session_id="stream-id", tool_token="tool-secret",
             on_event=on_event,
         )
         client.process = process

@@ -4,31 +4,68 @@ from __future__ import annotations
 
 from argparse import ArgumentParser
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, NonNegativeInt, PositiveInt, model_validator
+from pydantic import Field, NonNegativeFloat, NonNegativeInt, PositiveFloat, PositiveInt, model_validator
 
-from app.domain.process_ir import StrictModel
-from app.simulation.config import DEFAULT_LIMITS
+from app.model import StrictModel
 from app.simulation.errors import SimulationRuntimeError
 from app.simulation.event_queue import EventQueue
 from app.simulation.models import SimulationEvent
 
+MAX_EVENTS = 1_000_000
+
 Identifier = Annotated[str, Field(min_length=1)]
 AircraftState = Literal[
-    "available", "reserved", "flying", "maintenance_pending", "repairing", "inspecting"
+    "available", "reserved", "flying", "maintenance_pending", "repairing", "inspecting",
+    "postflight_check", "ground_support",
 ]
 TaskState = Literal[
-    "not_arrived", "waiting_aircraft", "assigned", "flying", "completed", "expired"
+    "not_arrived", "waiting_aircraft", "assigned", "flying", "completed", "expired", "interrupted"
 ]
+PostflightJob = Literal["check", "preventive", "turnaround", "servicing"]
+
+
+class AirportReliability(StrictModel):
+    mtbf_minutes: PositiveFloat
+    mttr_minutes: PositiveFloat
+    spare_hit_rate: float = Field(default=1, ge=0, le=1)
+    spare_delay_minutes: NonNegativeFloat = 0
+    test_minutes: NonNegativeFloat = 0
+    test_pass_rate: float = Field(default=1, gt=0, le=1)
+    fault_detection: Literal["in_flight", "postflight"] = "in_flight"
+    allow_deferred_flight: bool = False
+
+    @model_validator(mode="after")
+    def valid_deferral(self) -> AirportReliability:
+        if self.allow_deferred_flight and self.fault_detection != "postflight":
+            raise ValueError("只有飞行后检查发现的故障可配置带故飞行")
+        return self
+
+
+class AirportPostflight(StrictModel):
+    inspection_minutes: NonNegativeFloat = 0
+    preventive_interval_minutes: PositiveFloat | None = None
+    preventive_minutes: NonNegativeFloat = 0
+    turnaround_minutes: NonNegativeFloat = 0
+    servicing_minutes: NonNegativeFloat = 0
 
 
 class AirportAircraft(StrictModel):
     id: Identifier
     preparation_minutes: dict[Identifier, NonNegativeInt] = Field(min_length=1)
+    reliability: AirportReliability | None = None
+    components: dict[Identifier, AirportReliability] = Field(default_factory=dict)
+    postflight: AirportPostflight = Field(default_factory=AirportPostflight)
+
+    @model_validator(mode="after")
+    def one_failure_basis(self) -> AirportAircraft:
+        if self.reliability is not None and self.components:
+            raise ValueError("同一架飞机只能选择整机或组件故障模型")
+        return self
 
 
 class AirportTask(StrictModel):
@@ -39,6 +76,17 @@ class AirportTask(StrictModel):
     capability: Identifier
     support_requirement: Identifier
     flight_minutes: PositiveInt
+    aircraft_count: PositiveInt = 1
+
+
+class AirportSupportStep(StrictModel):
+    name: Identifier
+    minutes: PositiveInt
+    personnel: NonNegativeInt = 1
+    resources: dict[Identifier, PositiveInt] = Field(default_factory=dict)
+
+
+SupportSteps = Annotated[list[AirportSupportStep], Field(min_length=1)]
 
 
 class InjectedFault(StrictModel):
@@ -53,6 +101,12 @@ class AirportModel(StrictModel):
     aircraft: list[AirportAircraft] = Field(min_length=1)
     tasks: list[AirportTask] = Field(min_length=1)
     support_minutes: dict[Identifier, PositiveInt] = Field(min_length=1)
+    support_steps: dict[Identifier, SupportSteps] = Field(default_factory=dict)
+    postflight_jobs: dict[PostflightJob, SupportSteps] = Field(default_factory=dict)
+    personnel_capacity: PositiveInt = 1
+    resource_capacity: dict[Identifier, NonNegativeInt] = Field(default_factory=dict)
+    repair_personnel: NonNegativeInt = 1
+    repair_resources: dict[Identifier, PositiveInt] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def validate_model_references(self) -> AirportModel:
@@ -66,6 +120,17 @@ class AirportModel(StrictModel):
                 raise ValueError(f"任务 {task.id} 的到达时间或派飞窗口无效")
             if task.support_requirement not in self.support_minutes:
                 raise ValueError(f"任务 {task.id} 引用了未配置的保障要求")
+        for job_id, steps in self.support_steps.items():
+            if sum(step.minutes for step in steps) != self.support_minutes.get(job_id):
+                raise ValueError(f"保障作业 {job_id} 的步骤用时之和须等于标准用时")
+        referenced = set(self.repair_resources)
+        for jobs in (self.support_steps, self.postflight_jobs):
+            for steps in jobs.values():
+                for step in steps:
+                    referenced.update(step.resources)
+        missing = referenced - self.resource_capacity.keys()
+        if missing:
+            raise ValueError(f"未定义的保障资源：{', '.join(sorted(missing))}")
         return self
 
 
@@ -74,7 +139,11 @@ class AirportExperiment(StrictModel):
     fault: InjectedFault
 
 
-class AirportScenario(AirportModel, AirportExperiment):
+class AirportCompiledScenario(AirportModel):
+    end: PositiveInt
+
+
+class AirportScenario(AirportCompiledScenario, AirportExperiment):
     @model_validator(mode="after")
     def validate_experiment_references(self) -> AirportScenario:
         if self.fault.aircraft_id not in {item.id for item in self.aircraft} or self.fault.time > self.end:
@@ -102,12 +171,18 @@ class _Aircraft:
     task: _Task | None = None
 
 
+@dataclass(eq=False)
+class _Allocation:
+    aircraft: _Aircraft
+    plan: _CrewJob | None = None
+    ready: bool = False
+
+
 @dataclass
 class _Task:
     spec: AirportTask
     state: TaskState = "not_arrived"
-    aircraft: _Aircraft | None = None
-    plan: _CrewJob | None = None
+    allocations: dict[str, _Allocation] = field(default_factory=dict)
     aircraft_wait_since: float | None = None
     assignments: int = 0
 
@@ -119,7 +194,11 @@ class _CrewJob:
     task: _Task | None
     requested: float
     starts: float
-    duration: int
+    duration: float
+    repair_minutes: float | None = None
+    postflight_kind: PostflightJob | None = None
+    postflight_steps: list[AirportSupportStep] = field(default_factory=list)
+    complete_postflight: Callable[[], None] | None = None
 
     @property
     def ends(self) -> float:
@@ -127,29 +206,29 @@ class _CrewJob:
 
     @property
     def kind(self) -> str:
-        return "support" if self.task is not None else "maintenance"
+        return self.postflight_kind or ("support" if self.task is not None else "maintenance")
 
 
 class _TaskController:
-    def select_aircraft(self, task: _Task, fleet: list[_Aircraft]) -> _Aircraft | None:
-        return next(
-            (
-                aircraft
-                for aircraft in fleet
-                if aircraft.healthy
-                and aircraft.state == "available"
-                and task.spec.capability in aircraft.spec.preparation_minutes
-            ),
-            None,
-        )
+    def select_aircraft(self, task: _Task, fleet: list[_Aircraft]) -> list[_Aircraft]:
+        needed = task.spec.aircraft_count - len(task.allocations)
+        candidates = [
+            aircraft for aircraft in fleet
+            if aircraft.healthy and aircraft.state == "available"
+            and task.spec.capability in aircraft.spec.preparation_minutes
+        ]
+        return candidates[:needed] if len(candidates) >= needed else []
 
-    def can_dispatch(self, task: _Task, aircraft: _Aircraft, now: float) -> bool:
+    def can_dispatch(self, task: _Task, now: float) -> bool:
         return (
             task.state == "assigned"
-            and task.aircraft is aircraft
-            and aircraft.healthy
-            and aircraft.state == "reserved"
+            and len(task.allocations) == task.spec.aircraft_count
             and now < task.spec.dispatch_window_end
+            and all(
+                allocation.ready and allocation.aircraft.healthy
+                and allocation.aircraft.state == "reserved"
+                for allocation in task.allocations.values()
+            )
         )
 
 
@@ -164,7 +243,7 @@ class _SupportController:
         return last.ends if last is not None else now
 
     def reserve(
-        self, now: float, aircraft: _Aircraft, task: _Task | None, duration: int
+        self, now: float, aircraft: _Aircraft, task: _Task | None, duration: float
     ) -> _CrewJob:
         self.sequence += 1
         job = _CrewJob(f"job-{self.sequence}", aircraft, task, now, self.next_free(now), duration)
@@ -199,7 +278,7 @@ class _SupportController:
 
 
 class _AirportRuntime:
-    def __init__(self, scenario: AirportScenario) -> None:
+    def __init__(self, scenario: AirportCompiledScenario) -> None:
         self.scenario = scenario
         self.fleet = [_Aircraft(item) for item in sorted(scenario.aircraft, key=lambda item: item.id)]
         self.tasks = [
@@ -213,11 +292,11 @@ class _AirportRuntime:
         self.now: float = 0
 
     def run(self) -> AirportResult:
-        self.queue.push(self.scenario.fault.time, self._fault)
+        self._schedule_initial_faults()
         for task in self.tasks:
             self.queue.push(task.spec.arrival, partial(self._arrive, task))
             self.queue.push(task.spec.dispatch_window_end, partial(self._expire, task))
-        for self.now, handle in self.queue.through(self.scenario.end, DEFAULT_LIMITS.max_events):
+        for self.now, handle in self.queue.through(self.scenario.end, MAX_EVENTS):
             handle()
             self._settle()
         active = self.support_controller.active
@@ -228,6 +307,10 @@ class _AirportRuntime:
             active_crew_job=active.id if active is not None else None,
             events=self.events,
         )
+
+    def _schedule_initial_faults(self) -> None:
+        if isinstance(self.scenario, AirportScenario):
+            self.queue.push(self.scenario.fault.time, self._fault)
 
     def _emit(self, event_type: str, actor: str, entity_id: str, **data: Any) -> None:
         self.events.append(
@@ -253,24 +336,57 @@ class _AirportRuntime:
         for task in self.tasks:
             if task.state == "waiting_aircraft" and self.now < task.spec.dispatch_window_end:
                 self._assign(task)
-            if task.state == "assigned" and task.plan is None:
-                self._plan_support(task)
+            if task.state == "assigned":
+                for allocation in task.allocations.values():
+                    if not allocation.ready and allocation.plan is None:
+                        self._plan_support(task, allocation)
 
         job = self.support_controller.start_next()
         if job is None:
             return
         self._job_event("crew_started", "support_system", job, waited=self.now - job.requested)
-        if job.task is None:
+        if job.kind == "maintenance":
+            assert job.repair_minutes is not None
             job.aircraft.state = "repairing"
             self._job_event("repair_started", "support_system", job)
             self.queue.push(
-                self.now + self.scenario.fault.repair_minutes, partial(self._finish_repair, job)
+                self.now + job.repair_minutes, partial(self._finish_repair, job)
             )
+        elif job.postflight_steps:
+            self._schedule_support_steps(job, job.postflight_steps)
+        elif job.task is not None:
+            self._schedule_support_steps(job, self.scenario.support_steps.get(job.task.spec.support_requirement, []))
         self.queue.push(job.ends, partial(self._finish_job, job))
 
+    def _schedule_support_steps(self, job: _CrewJob, steps: list[AirportSupportStep]) -> None:
+        elapsed = 0
+        for number, step in enumerate(steps, start=1):
+            start = partial(self._support_step_event, job, "support_step_started", number, step)
+            complete = partial(self._support_step_event, job, "support_step_completed", number, step)
+            if not elapsed:
+                start()
+            else:
+                self.queue.push(self.now + elapsed, start)
+            elapsed += step.minutes
+            self.queue.push(self.now + elapsed, complete)
+
+    def _support_step_event(
+        self, job: _CrewJob, event_type: str, number: int, step: AirportSupportStep
+    ) -> None:
+        if job.postflight_kind is not None:
+            self._job_event(
+                event_type, "support_system", job, step_number=number, step_name=step.name,
+                step_minutes=step.minutes, personnel=step.personnel, resources=step.resources,
+            )
+            return
+        assert job.task is not None
+        allocation = job.task.allocations.get(job.aircraft.spec.id)
+        if allocation is not None and allocation.plan is job:
+            self._job_event(event_type, "support_system", job, step_number=number, step_name=step.name)
+
     def _assign(self, task: _Task) -> None:
-        aircraft = self.task_controller.select_aircraft(task, self.fleet)
-        if aircraft is None:
+        selected = self.task_controller.select_aircraft(task, self.fleet)
+        if not selected:
             if task.aircraft_wait_since is None:
                 task.aircraft_wait_since = self.now
                 self._emit(
@@ -282,28 +398,28 @@ class _AirportRuntime:
                 )
             return
 
-        aircraft.task = task
-        aircraft.state = "reserved"
-        task.aircraft = aircraft
         task.state = "assigned"
         task.assignments += 1
         wait = 0 if task.aircraft_wait_since is None else self.now - task.aircraft_wait_since
         task.aircraft_wait_since = None
-        self._emit(
-            "aircraft_assigned", "task_controller", task.spec.id,
-            aircraft_id=aircraft.spec.id, attempt=task.assignments, waited=wait,
-            healthy=aircraft.healthy, capability=task.spec.capability,
-        )
+        for aircraft in selected:
+            aircraft.task = task
+            aircraft.state = "reserved"
+            task.allocations[aircraft.spec.id] = _Allocation(aircraft)
+            self._emit(
+                "aircraft_assigned", "task_controller", task.spec.id,
+                aircraft_id=aircraft.spec.id, attempt=task.assignments, waited=wait,
+                healthy=aircraft.healthy, capability=task.spec.capability,
+            )
 
-    def _plan_support(self, task: _Task) -> None:
-        aircraft = task.aircraft
-        assert aircraft is not None
+    def _plan_support(self, task: _Task, allocation: _Allocation) -> _CrewJob | None:
+        aircraft = allocation.aircraft
         base = self.scenario.support_minutes[task.spec.support_requirement]
         active = self.support_controller.active
         job = self.support_controller.plan_support(self.now, task, aircraft, base)
         if job is None:
-            return
-        task.plan = job
+            return None
+        allocation.plan = job
         self._job_event(
             "support_plan_created", "support_controller", job,
             support_requirement=task.spec.support_requirement, base_minutes=base,
@@ -312,12 +428,12 @@ class _AirportRuntime:
         )
         if job.starts > self.now:
             self._job_event("waiting_for_crew", "support_controller", job)
+        return job
 
-    def _unbind(self, task: _Task, reason: str) -> None:
-        aircraft = task.aircraft
-        assert aircraft is not None
-        if task.plan is not None:
-            job = task.plan
+    def _unbind(self, task: _Task, aircraft: _Aircraft, reason: str) -> None:
+        allocation = task.allocations.pop(aircraft.spec.id)
+        if allocation.plan is not None:
+            job = allocation.plan
             if self.support_controller.active is job:
                 self._job_event("support_plan_invalidated", "support_controller", job, reason=reason)
             else:
@@ -327,17 +443,16 @@ class _AirportRuntime:
                     self._job_event(
                         "crew_plan_adjusted", "support_controller", updated, previous_start=previous
                     )
-            task.plan = None
         self._emit(
             "aircraft_unbound", "task_controller", task.spec.id,
             aircraft_id=aircraft.spec.id, reason=reason,
         )
-        task.aircraft = None
         aircraft.task = None
         if aircraft.healthy:
             aircraft.state = "available"
 
     def _fault(self) -> None:
+        assert isinstance(self.scenario, AirportScenario)
         fault = self.scenario.fault
         aircraft = next(item for item in self.fleet if item.spec.id == fault.aircraft_id)
         if aircraft.state == "flying":
@@ -350,11 +465,12 @@ class _AirportRuntime:
             task_id=task.spec.id if task is not None else None,
         )
         if task is not None:
-            self._unbind(task, "preflight_fault")
+            self._unbind(task, aircraft, "preflight_fault")
             task.state = "waiting_aircraft"
         job = self.support_controller.reserve(
             self.now, aircraft, None, fault.repair_minutes + fault.inspection_minutes
         )
+        job.repair_minutes = fault.repair_minutes
         self._job_event("maintenance_planned", "support_controller", job)
 
     def _finish_repair(self, job: _CrewJob) -> None:
@@ -366,38 +482,58 @@ class _AirportRuntime:
         assert self.support_controller.active is job
         aircraft = job.aircraft
         task = job.task
+        if job.complete_postflight is not None:
+            self.support_controller.active = None
+            self._job_event("crew_released", "support_system", job)
+            job.complete_postflight()
+            return
         if task is None:
             assert aircraft.state == "inspecting"
             self._job_event("inspection_passed", "support_system", job)
-            aircraft.healthy = True
-            aircraft.state = "available"
-            self._emit("aircraft_available", "aircraft_fleet", aircraft.spec.id, reason="inspection_passed")
-        elif task.plan is job:
-            self._job_event("support_completed", "support_system", job)
+            self._restore_after_repair(aircraft)
+        else:
+            allocation = task.allocations.get(aircraft.spec.id)
+            if allocation is not None and allocation.plan is job:
+                allocation.plan = None
+                allocation.ready = True
+                self._job_event("support_completed", "support_system", job)
         self.support_controller.active = None
         self._job_event("crew_released", "support_system", job)
-        if task is not None and task.plan is job:
-            task.plan = None
-            self._dispatch(task, aircraft)
+        if task is not None and self.task_controller.can_dispatch(task, self.now):
+            self._dispatch(task)
 
-    def _dispatch(self, task: _Task, aircraft: _Aircraft) -> None:
-        if not self.task_controller.can_dispatch(task, aircraft, self.now):
-            raise SimulationRuntimeError("dispatch_blocked", f"任务 {task.spec.id} 未通过派飞复核")
+    def _restore_after_repair(self, aircraft: _Aircraft) -> None:
+        aircraft.healthy = True
+        aircraft.state = "available"
+        self._emit("aircraft_available", "aircraft_fleet", aircraft.spec.id, reason="inspection_passed")
+
+    def _mission_aircraft(self, task: _Task) -> dict[str, Any]:
+        aircraft_ids = list(task.allocations)
+        if len(aircraft_ids) == 1:
+            return {"aircraft_id": aircraft_ids[0]}
+        return {"aircraft_ids": aircraft_ids}
+
+    def _dispatch(self, task: _Task) -> None:
         task.state = "flying"
-        aircraft.state = "flying"
-        self._emit("task_dispatched", "task_controller", task.spec.id, aircraft_id=aircraft.spec.id)
-        self.queue.push(self.now + task.spec.flight_minutes, partial(self._finish_task, task, aircraft))
+        for allocation in task.allocations.values():
+            allocation.aircraft.state = "flying"
+        self._emit("task_dispatched", "task_controller", task.spec.id, **self._mission_aircraft(task))
+        self.queue.push(self.now + task.spec.flight_minutes, partial(self._finish_task, task))
 
-    def _finish_task(self, task: _Task, aircraft: _Aircraft) -> None:
+    def _finish_task(self, task: _Task) -> None:
         task.state = "completed"
-        self._emit("task_completed", "task_table", task.spec.id, aircraft_id=aircraft.spec.id)
-        self._unbind(task, "task_completed")
+        self._emit("task_completed", "task_table", task.spec.id, **self._mission_aircraft(task))
+        for allocation in list(task.allocations.values()):
+            self._release_after_flight(task, allocation.aircraft)
+
+    def _release_after_flight(self, task: _Task, aircraft: _Aircraft) -> None:
+        self._unbind(task, aircraft, "task_completed")
         self._emit("aircraft_available", "aircraft_fleet", aircraft.spec.id, reason="task_completed")
 
     def _expire(self, task: _Task) -> None:
         if task.state in ("waiting_aircraft", "assigned"):
-            if task.aircraft is not None:
-                self._unbind(task, "dispatch_window_closed")
+            for allocation in list(task.allocations.values()):
+                self._unbind(task, allocation.aircraft, "dispatch_window_closed")
             task.state = "expired"
             self._emit("task_expired", "task_table", task.spec.id)
 

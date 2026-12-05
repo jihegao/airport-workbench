@@ -2,13 +2,12 @@ import { useState } from "react";
 import AirportPanel from "./components/AirportPanel";
 
 const views = [
-  ["logic", "逻辑视图"],
-  ["fleet", "飞机机群"],
-  ["support", "保障系统"],
+  ["model", "建模"],
+  ["simulation", "仿真"],
 ];
 
 export default function App() {
-  const [activeView, setActiveView] = useState("logic");
+  const [activeView, setActiveView] = useState("model");
 
   const navigation = (
     <nav className="airport-view-tabs" aria-label="机场模型视图" role="tablist" onKeyDown={(event) => {
