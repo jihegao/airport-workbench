@@ -18,6 +18,34 @@ const assistantProfiles = {
   },
 };
 
+const conversationCommands = new Set(["/new", "/sessions", "/archive"]);
+
+function ConversationList({ id, sessions, current, disabled, onSelect, onNew, onArchive, onClose }) {
+  const list = useRef(null);
+  useEffect(() => { list.current?.focus(); }, []);
+  return (
+    <section id={id} ref={list} className="airport-conversation-list" aria-label="助手会话" tabIndex={-1}
+      onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
+      <div className="airport-conversation-actions">
+        <button className="button compact" type="button" disabled={disabled} onClick={onNew}>新建会话</button>
+        <button className="button compact" type="button" disabled={disabled || current.archived_at}
+          onClick={onArchive}>归档当前会话</button>
+      </div>
+      <ul>
+        {sessions.map(({ id: sessionId, title, archived_at }) => (
+          <li key={sessionId}>
+            <button type="button" aria-current={sessionId === current.id ? "true" : undefined}
+              onClick={() => onSelect(sessionId)} disabled={disabled}>
+              <span>{title}</span>
+              {archived_at && <small>已归档</small>}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export default function AirportAgent({ role, token, runId, sampleIndex, hasReplay, onWorkspaceChange, ref }) {
   const profile = assistantProfiles[role];
   const prompt = role === "experiment_analysis" && !hasReplay
@@ -25,6 +53,10 @@ export default function AirportAgent({ role, token, runId, sampleIndex, hasRepla
     : profile.prompt;
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState([]);
+  const [conversation, setConversation] = useState(null);
+  const [sessions, setSessions] = useState(null);
+  const [managing, setManaging] = useState(false);
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
@@ -32,14 +64,24 @@ export default function AirportAgent({ role, token, runId, sampleIndex, hasRepla
   const stream = useRef(null);
   const chat = useRef(null);
   const sending = useRef(false);
+  const changingConversation = useRef(false);
   const proposal = useRef(null);
   const workspaceChange = useRef(onWorkspaceChange);
+  const archived = Boolean(conversation?.archived_at);
+  const command = question.trim();
+  const canManage = ready && !busy && !managing;
+  const title = conversation?.title === "新对话"
+    ? messages.find((message) => message.role === "user")?.text.trim().replace(/\s+/g, " ").slice(0, 48) || "新对话"
+    : conversation?.title;
 
   useEffect(() => { workspaceChange.current = onWorkspaceChange; }, [onWorkspaceChange]);
 
   useImperativeHandle(ref, () => ({
     requestFill(message, displayMessage) {
-      if (!ready || sending.current) throw new Error("助手尚未就绪或正在处理另一条消息。");
+      if (archived) throw new Error("已归档的会话只能查看，请新建或切换会话后再填参。");
+      if (!ready || sending.current || changingConversation.current) {
+        throw new Error("助手尚未就绪或正在处理另一条消息。");
+      }
       return new Promise((resolve, reject) => {
         void ask(message, { resolve, reject, text: "", displayMessage });
       });
@@ -51,12 +93,7 @@ export default function AirportAgent({ role, token, runId, sampleIndex, hasRepla
     let active = true;
     api.getAirportConversation(token).then((conversation) => {
       if (!active) return;
-      setMessages(conversation.messages.map((message) => ({ ...message, complete: true })));
-      if (conversation.session_id) {
-        sending.current = conversation.busy;
-        setBusy(conversation.busy);
-        openStream(conversation.session_id, conversation.after_event);
-      }
+      showConversation(conversation);
       setReady(true);
     }).catch((failure) => {
       if (active) setError(`对话恢复失败：${failure.message}`);
@@ -69,6 +106,43 @@ export default function AirportAgent({ role, token, runId, sampleIndex, hasRepla
   useEffect(() => {
     if (chat.current) chat.current.scrollTop = chat.current.scrollHeight;
   }, [messages, error]);
+
+  function showConversation(snapshot) {
+    stream.current?.close();
+    stream.current = null;
+    session.current = null;
+    setConversation(snapshot.conversation);
+    setMessages(snapshot.messages.map((message) => ({ ...message, complete: true })));
+    sending.current = snapshot.busy;
+    setBusy(snapshot.busy);
+    if (snapshot.session_id) openStream(snapshot.session_id, snapshot.after_event);
+  }
+
+  async function manageConversation(action, conversationId) {
+    if (!ready || sending.current || changingConversation.current) return;
+    changingConversation.current = true;
+    setManaging(true);
+    setError("");
+    setNotice("");
+    try {
+      if (action === "list") {
+        setSessions(await api.listAirportConversations(token));
+        return;
+      }
+      const snapshot = action === "new" ? await api.newAirportConversation(token)
+        : action === "archive" ? await api.archiveAirportConversation(token, conversation.id)
+        : await api.selectAirportConversation(token, conversationId);
+      showConversation(snapshot);
+      setSessions(null);
+      setQuestion("");
+      if (action === "archive") setNotice("原会话已归档");
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      changingConversation.current = false;
+      setManaging(false);
+    }
+  }
 
   function finish(errorMessage) {
     const pending = proposal.current;
@@ -150,18 +224,19 @@ export default function AirportAgent({ role, token, runId, sampleIndex, hasRepla
   }
 
   async function connect() {
-    const { session_id: id, after_event: afterEvent } = await api.createAgentSession(token);
+    const { session_id: id, after_event: afterEvent } = await api.createAgentSession(token, conversation.id);
     openStream(id, afterEvent);
     return id;
   }
 
   async function ask(text, pending = null) {
     const message = text.trim();
-    if (!message || !ready || sending.current) return;
+    if (!message || !ready || archived || sending.current || changingConversation.current) return;
     sending.current = true;
     proposal.current = pending;
     setBusy(true);
     setError("");
+    setNotice("");
 
     function send(id) {
       return api.sendAirportMessage(id, token, message, runId, pending?.displayMessage, sampleIndex);
@@ -183,20 +258,33 @@ export default function AirportAgent({ role, token, runId, sampleIndex, hasRepla
 
   function submit(event) {
     event.preventDefault();
-    if (question.trim()) {
-      ask(question);
-      setQuestion("");
+    switch (command) {
+      case "/new": void manageConversation("new"); break;
+      case "/sessions": void manageConversation("list"); break;
+      case "/archive": void manageConversation("archive"); break;
+      default: void ask(command);
     }
+    setQuestion("");
   }
 
   return (
     <aside className="agent-panel airport-agent" aria-labelledby={`airport-agent-title-${role}`}>
       <header className="agent-header">
         <h2 id={`airport-agent-title-${role}`}>{profile.title}</h2>
-        <button className="button compact" type="button" disabled={!ready || busy || (role === "experiment_analysis" && !runId)} onClick={() => ask(prompt)}>
+        <button className="button compact" type="button" disabled={!canManage || archived || (role === "experiment_analysis" && !runId)} onClick={() => ask(prompt)}>
           {profile.action}
         </button>
       </header>
+      <div className="airport-conversation-bar">
+        <span title={title}>{archived && "已归档 · "}{title}</span>
+        <button className="button compact" type="button" aria-expanded={sessions !== null}
+          aria-controls={`airport-conversations-${role}`} disabled={!canManage}
+          onClick={() => sessions === null ? manageConversation("list") : setSessions(null)}>会话</button>
+      </div>
+      {sessions && <ConversationList id={`airport-conversations-${role}`} current={conversation}
+        sessions={sessions} disabled={!canManage} onSelect={(id) => manageConversation("select", id)}
+        onNew={() => manageConversation("new")} onArchive={() => manageConversation("archive")}
+        onClose={() => setSessions(null)} />}
       <div className="chat-scroll" role="log" aria-label="机场模型解释对话" ref={chat}>
         {messages.map(({ id, role, text, complete }) => (
           <div key={id} className={`chat-message ${role}`}>
@@ -205,14 +293,22 @@ export default function AirportAgent({ role, token, runId, sampleIndex, hasRepla
           </div>
         ))}
         {error && <p className="airport-agent-error" role="alert">{error}</p>}
+        {notice && <p className="airport-agent-status" role="status">{notice}</p>}
         {busy && <p className="airport-agent-status" role="status">正在处理…</p>}
       </div>
       <form className="composer" onSubmit={submit}>
-        <label className="airport-field">向{profile.title}提问
+        <label className="airport-field">{archived ? "输入会话命令" : `向${profile.title}提问`}
           <textarea rows="2" value={question} onChange={(event) => setQuestion(event.target.value)}
-            placeholder={profile.placeholder} />
+            placeholder={archived ? "/new 新建，/sessions 切换" : profile.placeholder}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing
+                && conversationCommands.has(command)) {
+                event.preventDefault();
+                if (canManage && (!archived || command !== "/archive")) event.currentTarget.form.requestSubmit();
+              }
+            }} />
         </label>
-        <button className="button primary compact" type="submit" disabled={!ready || busy || !question.trim()}>
+        <button className="button primary compact" type="submit" disabled={!canManage || !command || (archived && command !== "/new" && command !== "/sessions")}>
           发送
         </button>
       </form>

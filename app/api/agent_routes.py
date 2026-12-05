@@ -18,7 +18,7 @@ from app.agent.airport_tools import AirportTools, ToolRequest
 from app.agent.rpc_client import PiRpcError, PiRpcUnavailable
 from app.agent.session import AgentError, AgentSessionBusy, AgentSessionNotFound, AgentUnavailable
 from app.airport.service import AirportWorkspace
-from app.airport.store import ModelConflict
+from app.airport.store import AirportConversation, ModelConflict
 from app.api.airport_routes import (
     AirportAccess, AuthorizedAirport, _request_validation_error, _simulation_error, bearer,
 )
@@ -69,38 +69,110 @@ def agent_health(manager=Depends(get_agent_manager)) -> dict[str, Any]:
     return manager.health()
 
 
+async def _current_conversation(access: AirportAccess) -> AirportConversation:
+    return await run_in_threadpool(access.store.current_conversation, access.workspace_id, access.role)
+
+
+async def _conversation_snapshot(access: AirportAccess, conversation: AirportConversation, manager) -> dict[str, Any]:
+    session = manager.airport_session(access.token)
+    scope = (access.workspace_id, access.role, conversation.id)
+    if session is None or session.conversation_id != conversation.id:
+        messages = await run_in_threadpool(access.store.messages, *scope)
+        return {"conversation": conversation, "messages": messages, "session_id": None, "busy": False, "after_event": 0}
+    async with session._lock:
+        messages = await run_in_threadpool(access.store.messages, *scope)
+        task = session.current_task()
+        return {
+            "conversation": conversation, "messages": messages, "session_id": session.session_id,
+            "busy": task is not None, "after_event": task.events_after if task else session.last_event_seq,
+        }
+
+
 @router.post("/sessions")
 async def create_agent_session(
-    access: AuthorizedAirport, manager=Depends(get_agent_manager),
+    access: AuthorizedAirport, conversation_id: str | None = None, manager=Depends(get_agent_manager),
 ) -> dict[str, Any]:
-    try:
-        session = await manager.create_session(
-            access_token=access.token, conversation_id=access.conversation_id, role=access.role,
-            message_sink=partial(access.store.append_message, access.workspace_id, access.role),
-        )
-    except Exception as exc:
-        raise _agent_error(exc) from exc
-    return {**session.snapshot(), "after_event": session.last_event_seq}
+    async with access.assistant_lock:
+        conversation = await _current_conversation(access)
+        if conversation_id is not None and conversation.id != conversation_id:
+            raise HTTPException(status_code=409, detail="当前会话已切换，请重新打开会话后发送。")
+        if conversation.archived_at is not None:
+            raise HTTPException(status_code=409, detail="已归档的会话只能查看。")
+        try:
+            session = await manager.create_session(
+                access_token=access.token, conversation_id=conversation.id, role=access.role,
+                message_sink=partial(access.store.append_message, access.workspace_id, access.role, conversation.id),
+            )
+        except Exception as exc:
+            raise _agent_error(exc) from exc
+        return {**session.snapshot(), "after_event": session.last_event_seq}
 
 
 @router.get("/airport-conversation")
 async def get_airport_conversation(
-    access: AuthorizedAirport,
-    manager=Depends(get_agent_manager),
+    access: AuthorizedAirport, manager=Depends(get_agent_manager),
 ) -> dict[str, Any]:
-    session = manager.airport_session(access.token)
-    if session is None:
-        messages = await run_in_threadpool(access.store.messages, access.workspace_id, access.role)
-        return {"messages": messages, "session_id": None, "busy": False, "after_event": 0}
-    async with session._lock:
-        messages = await run_in_threadpool(access.store.messages, access.workspace_id, access.role)
-        task = session.current_task()
-        return {
-            "messages": messages,
-            "session_id": session.session_id,
-            "busy": task is not None,
-            "after_event": task.events_after if task else session.last_event_seq,
-        }
+    async with access.assistant_lock:
+        return await _conversation_snapshot(access, await _current_conversation(access), manager)
+
+
+@router.get("/airport-conversations")
+async def list_airport_conversations(access: AuthorizedAirport) -> list[AirportConversation]:
+    async with access.assistant_lock:
+        await _current_conversation(access)
+        return await run_in_threadpool(access.store.list_conversations, access.workspace_id, access.role)
+
+
+@router.post("/airport-conversations", status_code=201)
+async def new_airport_conversation(access: AuthorizedAirport, manager=Depends(get_agent_manager)) -> dict[str, Any]:
+    async with access.assistant_lock:
+        try:
+            await manager.close_idle_conversation(access.token)
+        except AgentSessionBusy as exc:
+            raise _agent_error(exc) from exc
+        conversation = await run_in_threadpool(access.store.new_conversation, access.workspace_id, access.role)
+        return await _conversation_snapshot(access, conversation, manager)
+
+
+@router.post("/airport-conversations/{conversation_id}/select")
+async def select_airport_conversation(
+    conversation_id: str, access: AuthorizedAirport, manager=Depends(get_agent_manager),
+) -> dict[str, Any]:
+    async with access.assistant_lock:
+        conversation = await _current_conversation(access)
+        if conversation.id != conversation_id:
+            if not await run_in_threadpool(
+                access.store.has_conversation, access.workspace_id, access.role, conversation_id,
+            ):
+                raise HTTPException(status_code=404, detail="当前助手没有这条会话。")
+            try:
+                await manager.close_idle_conversation(access.token)
+                conversation = await run_in_threadpool(
+                    access.store.select_conversation, access.workspace_id, access.role, conversation_id,
+                )
+            except AgentSessionBusy as exc:
+                raise _agent_error(exc) from exc
+            except LookupError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return await _conversation_snapshot(access, conversation, manager)
+
+
+@router.post("/airport-conversations/{conversation_id}/archive")
+async def archive_airport_conversation(
+    conversation_id: str, access: AuthorizedAirport, manager=Depends(get_agent_manager),
+) -> dict[str, Any]:
+    async with access.assistant_lock:
+        conversation = await _current_conversation(access)
+        if conversation.id != conversation_id or conversation.archived_at is not None:
+            raise HTTPException(status_code=409, detail="只能归档当前未归档的会话。")
+        try:
+            await manager.close_idle_conversation(access.token)
+            next_conversation = await run_in_threadpool(
+                access.store.archive_conversation, access.workspace_id, access.role, conversation.id,
+            )
+        except AgentSessionBusy as exc:
+            raise _agent_error(exc) from exc
+        return await _conversation_snapshot(access, next_conversation, manager)
 
 
 @router.get("/sessions/{session_id}")
@@ -124,21 +196,22 @@ async def send_agent_message(
     access: AuthorizedAirport,
     manager=Depends(get_agent_manager),
 ) -> dict[str, Any]:
-    try:
-        session = manager.get_session(session_id)
-        require_agent_access(session, access)
-        if access.role != "experiment_analysis" and (body.airport_run_id or body.airport_sample_index):
-            raise HTTPException(status_code=403, detail="只有实验分析助手可读取推演记录。")
-        if body.airport_sample_index is not None and body.airport_run_id is None:
-            raise HTTPException(status_code=422, detail="选择推演批次后才可指定样本序号。")
-        if body.airport_display_message is not None and access.role != "model_development":
-            raise HTTPException(status_code=403, detail="只有模型开发助手可提交填参说明。")
-        task = await manager.send_message(
-            session_id, body.message, display_message=body.airport_display_message,
-            selected_run=body.airport_run_id, selected_sample=body.airport_sample_index,
-        )
-    except Exception as exc:
-        raise _agent_error(exc) from exc
+    async with access.assistant_lock:
+        try:
+            session = manager.get_session(session_id)
+            require_agent_access(session, access)
+            if access.role != "experiment_analysis" and (body.airport_run_id or body.airport_sample_index):
+                raise HTTPException(status_code=403, detail="只有实验分析助手可读取推演记录。")
+            if body.airport_sample_index is not None and body.airport_run_id is None:
+                raise HTTPException(status_code=422, detail="选择推演批次后才可指定样本序号。")
+            if body.airport_display_message is not None and access.role != "model_development":
+                raise HTTPException(status_code=403, detail="只有模型开发助手可提交填参说明。")
+            task = await manager.send_message(
+                session_id, body.message, display_message=body.airport_display_message,
+                selected_run=body.airport_run_id, selected_sample=body.airport_sample_index,
+            )
+        except Exception as exc:
+            raise _agent_error(exc) from exc
     return {
         "session_id": session_id,
         "task_id": task.task_id,

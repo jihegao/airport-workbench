@@ -237,6 +237,71 @@
   font-weight: 700;
 }
 
+.airport-conversation-bar,
+.airport-conversation-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+}
+
+.airport-conversation-bar {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.airport-conversation-bar span,
+.airport-conversation-list li span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.airport-conversation-bar button {
+  flex: none;
+}
+
+.airport-conversation-list {
+  border-bottom: 1px solid var(--line);
+  background: #f7f9fc;
+}
+
+.airport-conversation-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 6px;
+  max-height: 160px;
+  overflow: auto;
+}
+
+.airport-conversation-list li button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+}
+
+.airport-conversation-list li button[aria-current="true"],
+.airport-conversation-list li button:hover {
+  border-color: #cbd7e5;
+  background: #eef4ff;
+}
+
+.airport-conversation-list li small {
+  flex: none;
+  color: var(--muted);
+}
+
 .airport-agent .chat-scroll {
   min-height: 96px;
   max-height: 460px;

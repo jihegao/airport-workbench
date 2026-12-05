@@ -36,6 +36,24 @@ class AirportMessage(StrictModel):
     text: str
 
 
+class AirportConversation(StrictModel):
+    id: str
+    title: str
+    updated_at: datetime
+    archived_at: datetime | None
+
+
+def _legacy_conversation_id(workspace_id: str, role: AirportRole) -> str:
+    return f"airport_{workspace_id}_{role}"
+
+
+def _conversation(row: sqlite3.Row) -> AirportConversation:
+    return AirportConversation(
+        id=row["id"], title=row["title"] or "新对话",
+        updated_at=row["updated_at"], archived_at=row["archived_at"],
+    )
+
+
 def _digest(token: str) -> str:
     return sha256(token.encode()).hexdigest()
 
@@ -53,6 +71,7 @@ class AirportStore:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.path = path
         self.locks: dict[str, asyncio.Lock] = {}
+        self.conversation_locks: dict[tuple[str, AirportRole], asyncio.Lock] = {}
         with self._database() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS workspaces (
@@ -98,14 +117,53 @@ class AirportStore:
                     id TEXT NOT NULL,
                     message_role TEXT NOT NULL,
                     text TEXT NOT NULL,
+                    conversation_id TEXT,
                     UNIQUE(workspace_id, assistant_role, id)
                 );
-                CREATE INDEX IF NOT EXISTS conversation_by_assistant
-                    ON conversation(workspace_id, assistant_role, sequence);
+                CREATE TABLE IF NOT EXISTS assistant_conversations (
+                    id TEXT PRIMARY KEY,
+                    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+                    assistant_role TEXT NOT NULL,
+                    title TEXT,
+                    updated_at TEXT NOT NULL,
+                    archived_at TEXT,
+                    selected INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS selected_conversation_by_assistant
+                    ON assistant_conversations(workspace_id, assistant_role) WHERE selected = 1;
             """)
+            self._migrate_conversations(db)
+
+    @staticmethod
+    def _migrate_conversations(db: sqlite3.Connection) -> None:
+        db.execute("BEGIN IMMEDIATE")
+        if "conversation_id" not in {column["name"] for column in db.execute("PRAGMA table_info(conversation)")}:
+            db.execute("ALTER TABLE conversation ADD COLUMN conversation_id TEXT")
+        db.execute("""
+            INSERT INTO assistant_conversations (id, workspace_id, assistant_role, title, updated_at, selected)
+            SELECT DISTINCT 'airport_' || message.workspace_id || '_' || message.assistant_role,
+                   message.workspace_id, message.assistant_role, '原有对话', ?, NOT EXISTS (
+                       SELECT 1 FROM assistant_conversations AS current
+                       WHERE current.workspace_id = message.workspace_id
+                       AND current.assistant_role = message.assistant_role AND current.selected = 1
+                   )
+            FROM conversation AS message WHERE message.conversation_id IS NULL
+            ON CONFLICT(id) DO NOTHING
+        """, (datetime.now(timezone.utc).isoformat(timespec="microseconds"),))
+        db.execute("""
+            UPDATE conversation SET conversation_id = 'airport_' || workspace_id || '_' || assistant_role
+            WHERE conversation_id IS NULL
+        """)
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS messages_by_conversation
+            ON conversation(conversation_id, sequence)
+        """)
 
     def workspace_lock(self, workspace_id: str) -> asyncio.Lock:
         return self.locks.setdefault(workspace_id, asyncio.Lock())
+
+    def assistant_lock(self, workspace_id: str, role: AirportRole) -> asyncio.Lock:
+        return self.conversation_locks.setdefault((workspace_id, role), asyncio.Lock())
 
     @contextmanager
     def _database(self):
@@ -289,19 +347,113 @@ class AirportStore:
             )
         return True
 
-    def messages(self, workspace_id: str, role: AirportRole) -> list[AirportMessage]:
+    @staticmethod
+    def _select_conversation(
+        db: sqlite3.Connection, workspace_id: str, role: AirportRole, conversation_id: str,
+    ) -> AirportConversation:
+        scope = (workspace_id, role)
+        db.execute(
+            "UPDATE assistant_conversations SET selected = 0 WHERE workspace_id = ? AND assistant_role = ? AND selected = 1",
+            scope,
+        )
+        row = db.execute("""
+            UPDATE assistant_conversations SET selected = 1
+            WHERE workspace_id = ? AND assistant_role = ? AND id = ?
+            RETURNING id, title, updated_at, archived_at
+        """, (*scope, conversation_id)).fetchone()
+        if row is None:
+            raise LookupError("当前助手没有这条会话。")
+        return _conversation(row)
+
+    @classmethod
+    def _insert_conversation(
+        cls, db: sqlite3.Connection, workspace_id: str, role: AirportRole, conversation_id: str,
+    ) -> AirportConversation:
+        db.execute("""
+            INSERT INTO assistant_conversations (id, workspace_id, assistant_role, updated_at)
+            VALUES (?, ?, ?, ?)
+        """, (conversation_id, workspace_id, role, datetime.now(timezone.utc).isoformat(timespec="microseconds")))
+        return cls._select_conversation(db, workspace_id, role, conversation_id)
+
+    def current_conversation(self, workspace_id: str, role: AirportRole) -> AirportConversation:
         with self._database() as db:
-            rows = db.execute(
-                """SELECT id, message_role AS role, text FROM conversation
-                   WHERE workspace_id = ? AND assistant_role = ? ORDER BY sequence""",
-                (workspace_id, role),
-            ).fetchall()
+            row = db.execute("""
+                SELECT * FROM assistant_conversations
+                WHERE workspace_id = ? AND assistant_role = ? AND selected = 1
+            """, (workspace_id, role)).fetchone()
+            if row is not None:
+                return _conversation(row)
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("""
+                SELECT * FROM assistant_conversations
+                WHERE workspace_id = ? AND assistant_role = ? AND selected = 1
+            """, (workspace_id, role)).fetchone()
+            return _conversation(row) if row is not None else self._insert_conversation(
+                db, workspace_id, role, _legacy_conversation_id(workspace_id, role),
+            )
+
+    def list_conversations(self, workspace_id: str, role: AirportRole) -> list[AirportConversation]:
+        with self._database() as db:
+            rows = db.execute("""
+                SELECT * FROM assistant_conversations WHERE workspace_id = ? AND assistant_role = ?
+                ORDER BY archived_at IS NOT NULL, updated_at DESC, rowid DESC
+            """, (workspace_id, role)).fetchall()
+        return [_conversation(row) for row in rows]
+
+    def has_conversation(self, workspace_id: str, role: AirportRole, conversation_id: str) -> bool:
+        with self._database() as db:
+            row = db.execute("""
+                SELECT 1 FROM assistant_conversations WHERE workspace_id = ? AND assistant_role = ? AND id = ?
+            """, (workspace_id, role, conversation_id)).fetchone()
+        return row is not None
+
+    def new_conversation(self, workspace_id: str, role: AirportRole) -> AirportConversation:
+        with self._database() as db:
+            return self._insert_conversation(db, workspace_id, role, f"airport_{token_urlsafe(18)}")
+
+    def select_conversation(
+        self, workspace_id: str, role: AirportRole, conversation_id: str,
+    ) -> AirportConversation:
+        with self._database() as db:
+            return self._select_conversation(db, workspace_id, role, conversation_id)
+
+    def archive_conversation(
+        self, workspace_id: str, role: AirportRole, conversation_id: str,
+    ) -> AirportConversation:
+        with self._database() as db:
+            changed = db.execute("""
+                UPDATE assistant_conversations SET archived_at = ?, selected = 0
+                WHERE workspace_id = ? AND assistant_role = ? AND id = ? AND selected = 1 AND archived_at IS NULL
+            """, (datetime.now(timezone.utc).isoformat(), workspace_id, role, conversation_id))
+            if not changed.rowcount:
+                raise LookupError("只能归档当前未归档的会话。")
+            next_conversation = db.execute("""
+                SELECT id FROM assistant_conversations
+                WHERE workspace_id = ? AND assistant_role = ? AND archived_at IS NULL
+                ORDER BY updated_at DESC, rowid DESC LIMIT 1
+            """, (workspace_id, role)).fetchone()
+            if next_conversation is not None:
+                return self._select_conversation(db, workspace_id, role, next_conversation["id"])
+            return self._insert_conversation(db, workspace_id, role, f"airport_{token_urlsafe(18)}")
+
+    def messages(self, workspace_id: str, role: AirportRole, conversation_id: str) -> list[AirportMessage]:
+        with self._database() as db:
+            rows = db.execute("""
+                SELECT id, message_role AS role, text FROM conversation
+                WHERE workspace_id = ? AND assistant_role = ? AND conversation_id = ? ORDER BY sequence
+            """, (workspace_id, role, conversation_id)).fetchall()
         return [AirportMessage.model_validate(dict(row)) for row in rows]
 
-    def append_message(self, workspace_id: str, role: AirportRole, message: AirportMessage) -> None:
+    def append_message(
+        self, workspace_id: str, role: AirportRole, conversation_id: str, message: AirportMessage,
+    ) -> None:
         with self._database() as db:
-            db.execute(
-                """INSERT INTO conversation (workspace_id, assistant_role, id, message_role, text)
-                   VALUES (?, ?, ?, ?, ?)""",
-                (workspace_id, role, message.id, message.role, message.text),
-            )
+            title = " ".join(message.text.split())[:48] if message.role == "user" else None
+            db.execute("""
+                UPDATE assistant_conversations SET updated_at = ?, title = COALESCE(title, ?)
+                WHERE workspace_id = ? AND assistant_role = ? AND id = ?
+            """, (datetime.now(timezone.utc).isoformat(timespec="microseconds"), title or None, workspace_id, role, conversation_id))
+            db.execute("""
+                INSERT INTO conversation (workspace_id, assistant_role, conversation_id, id, message_role, text)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (workspace_id, role, conversation_id, message.id, message.role, message.text))

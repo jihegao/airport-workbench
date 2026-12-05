@@ -1,3 +1,4 @@
+import sqlite3
 from dataclasses import replace
 
 import pytest
@@ -9,7 +10,8 @@ from app.main import create_app
 
 
 class FakePi:
-    def __init__(self, *, tool_session_id, tool_token, on_event, **_):
+    def __init__(self, *, session_id, tool_session_id, tool_token, on_event, **_):
+        self.conversation_id = session_id
         self.tool_session_id = tool_session_id
         self.tool_token = tool_token
         self.on_event = on_event
@@ -209,3 +211,99 @@ def test_pi_deletes_one_workspace_experiment_by_id_and_notifies_browser(setup):
         assert reopened.get(replay, headers=analyst.headers).status_code == 404
         runs = reopened.get("/api/airport/batches", headers=analyst.headers).json()
         assert [run["id"] for run in runs] == [older["id"]]
+
+
+def test_conversation_commands_keep_pi_contexts_distinct_and_archive_read_only(setup):
+    http, manager, settings, tokens = setup
+    analyst = Assistant(http, manager, tokens["experiment_analysis"])
+    initial = analyst.pi.conversation_id
+    base = "/api/agent/airport-conversations"
+    active = "/api/agent/airport-conversation"
+    headers = analyst.headers
+    assert analyst.message({"message": "第一条实验讨论"}).status_code == 202
+    assert http.post(base, headers=headers).status_code == 409
+    assert http.post(f"{base}/{initial}/archive", headers=headers).status_code == 409
+    analyst.settle("第一条实验回复")
+
+    created = http.post(base, headers=headers)
+    assert created.status_code == 201, created.text
+    assert created.json()["messages"] == [] and created.json()["session_id"] is None
+    second = created.json()["conversation"]["id"]
+    assert initial != second
+    assert http.post("/api/agent/sessions", params={"conversation_id": initial}, headers=headers).status_code == 409
+
+    new_analyst = Assistant(http, manager, tokens["experiment_analysis"])
+    assert new_analyst.pi.conversation_id == second
+    assert new_analyst.message({"message": "第二条实验讨论"}).status_code == 202
+    new_analyst.settle("第二条实验回复")
+
+    restored = http.post(f"{base}/{initial}/select", headers=headers).json()
+    assert [message["text"] for message in restored["messages"]] == ["第一条实验讨论", "第一条实验回复"]
+    resumed = Assistant(http, manager, tokens["experiment_analysis"])
+    assert resumed.pi.conversation_id == initial and resumed.url != analyst.url
+
+    archived = http.post(f"{base}/{initial}/archive", headers=headers).json()
+    assert archived["conversation"]["id"] == second
+    assert archived["messages"][0]["text"] == "第二条实验讨论"
+    sessions = http.get(base, headers=headers).json()
+    assert [(item["title"], bool(item["archived_at"])) for item in sessions] == [
+        ("第二条实验讨论", False), ("第一条实验讨论", True),
+    ]
+    archive_view = http.post(f"{base}/{initial}/select", headers=headers).json()
+    assert archive_view["conversation"]["archived_at"]
+    assert archive_view["messages"] == restored["messages"]
+    assert http.post("/api/agent/sessions", headers=headers).status_code == 409
+    assert http.post(f"{base}/{initial}/select", headers=auth(tokens["model_development"])).status_code == 404
+    other_workspace = auth(workspace(http)["tokens"]["experiment_analysis"])
+    assert http.post(f"{base}/{initial}/select", headers=other_workspace).status_code == 404
+
+    with TestClient(create_app(settings=settings)) as reopened:
+        after_reload = reopened.get(active, headers=headers).json()
+        assert after_reload["conversation"]["id"] == initial
+        assert after_reload["messages"] == archive_view["messages"]
+        model_conversations = reopened.get(base, headers=auth(tokens["model_development"])).json()
+        assert len(model_conversations) == 1 and model_conversations[0]["title"] == "新对话"
+
+
+def test_archive_only_conversation_opens_a_new_one(setup):
+    http, _, _, tokens = setup
+    headers = auth(tokens["model_development"])
+    old = http.get("/api/agent/airport-conversation", headers=headers).json()["conversation"]
+    response = http.post(f"/api/agent/airport-conversations/{old['id']}/archive", headers=headers)
+    assert response.status_code == 200, response.text
+    active = response.json()["conversation"]
+    assert active["id"] != old["id"] and not active["archived_at"]
+    assert response.json()["messages"] == []
+
+
+def test_migrating_flat_history_preserves_messages_and_the_pi_conversation_id(tmp_path):
+    settings = replace(get_settings(), data_dir=tmp_path, agent_session_dir=tmp_path / "pi")
+    previous = create_app(settings=settings)
+    with TestClient(previous) as http:
+        token = workspace(http)["tokens"]["model_development"]
+    workspace_id, role = previous.state.airport_store.lookup(token)
+    with sqlite3.connect(previous.state.airport_store.path) as database:
+        database.execute("DROP TABLE conversation")
+        database.execute("DROP TABLE assistant_conversations")
+        database.execute("""
+            CREATE TABLE conversation (
+                sequence INTEGER PRIMARY KEY, workspace_id TEXT NOT NULL,
+                assistant_role TEXT NOT NULL, id TEXT NOT NULL, message_role TEXT NOT NULL, text TEXT NOT NULL,
+                UNIQUE(workspace_id, assistant_role, id)
+            )
+        """)
+        database.executemany("""
+            INSERT INTO conversation (workspace_id, assistant_role, id, message_role, text) VALUES (?, ?, ?, ?, ?)
+        """, [
+            (workspace_id, role, "old-user", "user", "原来的问题"),
+            (workspace_id, role, "old-reply", "assistant", "原来的回答"),
+        ])
+
+    manager = AgentSessionManager(settings, client_factory=FakePi)
+    with TestClient(create_app(settings=settings, agent_manager=manager)) as http:
+        restored = http.get("/api/agent/airport-conversation", headers=auth(token)).json()
+        expected_pi_id = f"airport_{workspace_id}_{role}"
+        assert restored["conversation"]["id"] == expected_pi_id
+        assert restored["conversation"]["title"] == "原有对话"
+        assert [message["text"] for message in restored["messages"]] == ["原来的问题", "原来的回答"]
+        assert Assistant(http, manager, token).pi.conversation_id == expected_pi_id

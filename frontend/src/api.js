@@ -70,10 +70,20 @@ export const api = {
     headers: authorize(token),
     body: JSON.stringify(model),
   }),
-  createAgentSession: (token) => request("/api/agent/sessions", {
+  createAgentSession: (token, conversationId) => request(`/api/agent/sessions?conversation_id=${encodeURIComponent(conversationId)}`, {
     method: "POST", headers: authorize(token),
   }),
   getAirportConversation: (token) => request("/api/agent/airport-conversation", { headers: authorize(token) }),
+  listAirportConversations: (token) => request("/api/agent/airport-conversations", { headers: authorize(token) }),
+  newAirportConversation: (token) => request("/api/agent/airport-conversations", {
+    method: "POST", headers: authorize(token),
+  }),
+  selectAirportConversation: (token, id) => request(`/api/agent/airport-conversations/${encodeURIComponent(id)}/select`, {
+    method: "POST", headers: authorize(token),
+  }),
+  archiveAirportConversation: (token, id) => request(`/api/agent/airport-conversations/${encodeURIComponent(id)}/archive`, {
+    method: "POST", headers: authorize(token),
+  }),
   sendAirportMessage: (sessionId, token, message, runId, displayMessage, sampleIndex) =>
     request(`/api/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {
       method: "POST",

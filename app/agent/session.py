@@ -115,6 +115,7 @@ class AgentSession:
         *,
         settings: Settings,
         session_id: str,
+        conversation_id: str,
         client: Any,
         role: AirportRole,
         access_token: str,
@@ -123,6 +124,7 @@ class AgentSession:
     ) -> None:
         self.settings = settings
         self.session_id = session_id
+        self.conversation_id = conversation_id
         self.client = client
         self.role = role
         self.access_token = access_token
@@ -458,6 +460,7 @@ class AgentSession:
     def snapshot(self) -> dict[str, Any]:
         return {
             "session_id": self.session_id,
+            "conversation_id": self.conversation_id,
             "status": self.status,
             "current_task_id": self.current_task_id,
             "current_tool": self.current_tool,
@@ -549,12 +552,9 @@ class AgentSessionManager:
     ) -> AgentSession:
         async with self._lock:
             existing = self.airport_session(access_token)
-            if existing is not None:
+            if existing is not None and existing.conversation_id == conversation_id:
                 return existing
-            for stopped in list(self.sessions.values()):
-                if stopped.access_token == access_token:
-                    self.sessions.pop(stopped.session_id)
-                    await stopped.close()
+            await self._close_idle_for_token(access_token)
             if len(self.sessions) >= self.settings.agent_max_sessions:
                 raise AgentUnavailable("Agent 会话数量已达到上限，请先关闭其他会话。")
 
@@ -575,6 +575,7 @@ class AgentSessionManager:
             )
             session = AgentSession(
                 settings=self.settings, session_id=session_id, client=client, role=role,
+                conversation_id=conversation_id,
                 access_token=access_token, tool_token=tool_token, message_sink=message_sink,
             )
             try:
@@ -585,6 +586,19 @@ class AgentSessionManager:
             session.status = "idle"
             self.sessions[session_id] = session
             return session
+
+    async def close_idle_conversation(self, token: str) -> None:
+        async with self._lock:
+            await self._close_idle_for_token(token)
+
+    async def _close_idle_for_token(self, token: str) -> None:
+        for session in list(self.sessions.values()):
+            if session.access_token != token:
+                continue
+            if session.current_task() is not None:
+                raise AgentSessionBusy("请等待当前回复完成后再切换会话。")
+            self.sessions.pop(session.session_id)
+            await session.close()
 
     def get_session(self, session_id: str) -> AgentSession:
         session = self.sessions.get(session_id)

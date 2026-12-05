@@ -41,8 +41,8 @@ class AirportAccess:
         return AirportWorkspace(self.store, self.workspace_id)
 
     @property
-    def conversation_id(self) -> str:
-        return f"airport_{self.workspace_id}_{self.role}"
+    def assistant_lock(self) -> asyncio.Lock:
+        return self.store.assistant_lock(self.workspace_id, self.role)
 
 
 def airport_access(
