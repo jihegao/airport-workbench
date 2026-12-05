@@ -265,14 +265,19 @@ def test_conversation_commands_keep_pi_contexts_distinct_and_archive_read_only(s
         assert len(model_conversations) == 1 and model_conversations[0]["title"] == "新对话"
 
 
-def test_archive_only_conversation_opens_a_new_one(setup):
+def test_new_and_archive_generate_pi_compatible_conversation_ids(setup, monkeypatch):
     http, _, _, tokens = setup
     headers = auth(tokens["model_development"])
-    old = http.get("/api/agent/airport-conversation", headers=headers).json()["conversation"]
+    monkeypatch.setattr("app.airport.store.token_urlsafe", lambda size: "old-unsafe-id-")
+    ids = iter(["1a" * 18, "2b" * 18])
+    monkeypatch.setattr("app.airport.store.token_hex", lambda size: next(ids))
+    old = http.post("/api/agent/airport-conversations", headers=headers).json()["conversation"]
+    assert old["id"] == "airport_" + "1a" * 18
     response = http.post(f"/api/agent/airport-conversations/{old['id']}/archive", headers=headers)
     assert response.status_code == 200, response.text
     active = response.json()["conversation"]
-    assert active["id"] != old["id"] and not active["archived_at"]
+    assert active["id"] == "airport_" + "2b" * 18
+    assert not active["archived_at"]
     assert response.json()["messages"] == []
 
 

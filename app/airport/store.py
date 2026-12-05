@@ -8,7 +8,7 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
-from secrets import token_urlsafe
+from secrets import token_hex, token_urlsafe
 from typing import Literal
 
 from app.model import StrictModel
@@ -409,7 +409,7 @@ class AirportStore:
 
     def new_conversation(self, workspace_id: str, role: AirportRole) -> AirportConversation:
         with self._database() as db:
-            return self._insert_conversation(db, workspace_id, role, f"airport_{token_urlsafe(18)}")
+            return self._insert_conversation(db, workspace_id, role, f"airport_{token_hex(18)}")
 
     def select_conversation(
         self, workspace_id: str, role: AirportRole, conversation_id: str,
@@ -434,7 +434,7 @@ class AirportStore:
             """, (workspace_id, role)).fetchone()
             if next_conversation is not None:
                 return self._select_conversation(db, workspace_id, role, next_conversation["id"])
-            return self._insert_conversation(db, workspace_id, role, f"airport_{token_urlsafe(18)}")
+            return self._insert_conversation(db, workspace_id, role, f"airport_{token_hex(18)}")
 
     def messages(self, workspace_id: str, role: AirportRole, conversation_id: str) -> list[AirportMessage]:
         with self._database() as db:

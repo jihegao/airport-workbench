@@ -16,7 +16,9 @@ from app.agent.airport_tools import TOOLS_BY_ROLE
 from app.config import get_settings
 
 
-def _client(tmp_path, *, api_key: str | None = None, role="model_development") -> PiRpcClient:
+def _client(
+    tmp_path, *, api_key: str | None = None, role="model_development", session_id="ags_000000000000",
+) -> PiRpcClient:
     settings = replace(
         get_settings(),
         pi_cli_path=sys.executable,
@@ -30,7 +32,7 @@ def _client(tmp_path, *, api_key: str | None = None, role="model_development") -
 
     return PiRpcClient(
         settings=settings,
-        session_id="ags_000000000000",
+        session_id=session_id,
         role=role,
         tool_session_id="stream-id", tool_token="tool-secret",
         on_event=on_event,
@@ -78,6 +80,18 @@ def test_experiment_tools_use_separate_capability_and_cannot_edit_model(tmp_path
 def test_rpc_command_omits_api_key_when_not_configured(tmp_path) -> None:
     command = _client(tmp_path)._command()
     assert "--api-key" not in command
+
+
+@pytest.mark.parametrize(("stored", "cli_id"), [
+    ("airport_example_ok", "airport_example_ok"),
+    ("airport_example-", "airport_example-.1"),
+    ("airport_example_", "airport_example_.1"),
+])
+def test_rpc_uses_a_stable_id_for_preexisting_conversations(tmp_path, stored, cli_id):
+    client = _client(tmp_path, session_id=stored)
+    command = client._command()
+    assert command[command.index("--session-id") + 1] == cli_id
+    assert client.session_id == stored
 
 
 def test_project_extension_fails_closed_when_missing(tmp_path) -> None:

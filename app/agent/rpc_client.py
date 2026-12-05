@@ -184,6 +184,11 @@ class PiRpcClient:
     def _command(self) -> list[str]:
         extension = project_extension(self.settings)
         cmd = resolve_pi_launch(self.settings)
+        session_id = self.session_id
+        if session_id.endswith(("-", "_")):
+            # IDs created before the hex format could end with URL-safe punctuation.
+            # Keep the saved conversation ID and use a stable, Pi-compatible file ID.
+            session_id += ".1"
         cmd.extend(
             [
                 "--mode",
@@ -211,7 +216,7 @@ class PiRpcClient:
                 "--session-dir",
                 str(self.settings.agent_session_dir),
                 "--session-id",
-                self.session_id,
+                session_id,
             ]
         )
         if self.settings.pi_api_key:
