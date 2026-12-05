@@ -48,28 +48,40 @@ class InjectedFault(StrictModel):
     inspection_minutes: PositiveInt
 
 
-class AirportScenario(StrictModel):
-    end: PositiveInt
+class AirportModel(StrictModel):
     crew_id: Identifier
     aircraft: list[AirportAircraft] = Field(min_length=1)
     tasks: list[AirportTask] = Field(min_length=1)
     support_minutes: dict[Identifier, PositiveInt] = Field(min_length=1)
-    fault: InjectedFault
 
     @model_validator(mode="after")
-    def validate_references(self) -> AirportScenario:
+    def validate_model_references(self) -> AirportModel:
         aircraft_ids = {item.id for item in self.aircraft}
         if len(aircraft_ids) != len(self.aircraft):
             raise ValueError("飞机编号重复")
         if len({item.id for item in self.tasks}) != len(self.tasks):
             raise ValueError("任务编号重复")
-        if self.fault.aircraft_id not in aircraft_ids or self.fault.time > self.end:
-            raise ValueError("故障注入必须指向机群中的飞机并处于仿真时段内")
         for task in self.tasks:
-            if not task.arrival < task.dispatch_window_end or task.arrival > self.end:
+            if task.arrival >= task.dispatch_window_end:
                 raise ValueError(f"任务 {task.id} 的到达时间或派飞窗口无效")
             if task.support_requirement not in self.support_minutes:
                 raise ValueError(f"任务 {task.id} 引用了未配置的保障要求")
+        return self
+
+
+class AirportExperiment(StrictModel):
+    end: PositiveInt
+    fault: InjectedFault
+
+
+class AirportScenario(AirportModel, AirportExperiment):
+    @model_validator(mode="after")
+    def validate_experiment_references(self) -> AirportScenario:
+        if self.fault.aircraft_id not in {item.id for item in self.aircraft} or self.fault.time > self.end:
+            raise ValueError("故障注入必须指向机群中的飞机并处于仿真时段内")
+        for task in self.tasks:
+            if task.arrival > self.end:
+                raise ValueError(f"任务 {task.id} 的到达时间超过仿真结束时间")
         return self
 
 

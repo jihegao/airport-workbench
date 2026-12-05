@@ -2,9 +2,25 @@ import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
 
-const EXPLAIN = "请解释五条泳道、两个控制员如何协作，以及故障后何时换机和恢复可用。";
+const assistantProfiles = {
+  model_development: {
+    title: "模型开发助手",
+    action: "解释模型",
+    prompt: "请检查机场运行模型，解释泳道协作与参数关系，并给出可由建模人员确认的模型修改建议。",
+    placeholder: "例如：如何调整任务优先级和班组保障时长？",
+    roleLabel: "模型开发助手",
+  },
+  experiment_analysis: {
+    title: "实验分析助手",
+    action: "解读实验",
+    prompt: "请基于当前机场模型和仿真轨迹分析实验结果，说明任务完成、机群状态及保障排程的原因。",
+    placeholder: "例如：哪次保障排队影响了任务派飞？",
+    roleLabel: "实验分析助手",
+  },
+};
 
-export default function AirportAgent({ scenario, hasTrace }) {
+export default function AirportAgent({ role, token, hasTrace }) {
+  const profile = assistantProfiles[role];
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -25,7 +41,7 @@ export default function AirportAgent({ scenario, hasTrace }) {
   }
 
   async function connect() {
-    const { session_id: id } = await api.createAgentSession();
+    const { session_id: id } = await api.createAgentSession(token);
     session.current = id;
     stream.current?.close();
     const source = new EventSource(api.agentEventsUrl(id));
@@ -63,7 +79,7 @@ export default function AirportAgent({ scenario, hasTrace }) {
 
   async function ask(text) {
     const message = text.trim();
-    if (!message || !scenario || sending.current) return;
+    if (!message || !token || sending.current) return;
     sending.current = true;
     setBusy(true);
     setError("");
@@ -71,10 +87,10 @@ export default function AirportAgent({ scenario, hasTrace }) {
     try {
       const id = session.current ?? await connect();
       try {
-        await api.explainAirport(id, message, scenario, hasTrace);
+        await api.explainAirport(id, token, message);
       } catch (failure) {
         if (failure.status !== 404) throw failure;
-        await api.explainAirport(await connect(), message, scenario, hasTrace);
+        await api.explainAirport(await connect(), token, message);
       }
     } catch (failure) {
       setError(failure.message);
@@ -91,17 +107,17 @@ export default function AirportAgent({ scenario, hasTrace }) {
   }
 
   return (
-    <aside className="agent-panel airport-agent" aria-labelledby="airport-agent-title">
+    <aside className="agent-panel airport-agent" aria-labelledby={`airport-agent-title-${role}`}>
       <header className="agent-header">
-        <h2 id="airport-agent-title">Pi Agent</h2>
-        <button className="button compact" type="button" disabled={!scenario || busy} onClick={() => ask(EXPLAIN)}>
-          解释模型
+        <h2 id={`airport-agent-title-${role}`}>{profile.title}</h2>
+        <button className="button compact" type="button" disabled={!token || busy || (role === "experiment_analysis" && !hasTrace)} onClick={() => ask(profile.prompt)}>
+          {profile.action}
         </button>
       </header>
       <div className="chat-scroll" role="log" aria-label="机场模型解释对话" ref={chat}>
         {messages.map(({ id, role, text }) => (
           <div key={id} className={`chat-message ${role}`}>
-            <div className="chat-role">{role === "user" ? "你" : "Pi Agent"}</div>
+            <div className="chat-role">{role === "user" ? "你" : profile.roleLabel}</div>
             <div className="chat-bubble">{text}</div>
           </div>
         ))}
@@ -109,11 +125,11 @@ export default function AirportAgent({ scenario, hasTrace }) {
         {busy && <p className="airport-agent-status" role="status">正在解释…</p>}
       </div>
       <form className="composer" onSubmit={submit}>
-        <label className="airport-field">向 Pi Agent 提问
+        <label className="airport-field">向{profile.title}提问
           <textarea rows="2" value={question} onChange={(event) => setQuestion(event.target.value)}
-            placeholder="例如：换机后为什么还要等待班组？" />
+            placeholder={profile.placeholder} />
         </label>
-        <button className="button primary compact" type="submit" disabled={!scenario || busy || !question.trim()}>
+        <button className="button primary compact" type="submit" disabled={!token || busy || !question.trim()}>
           发送
         </button>
       </form>

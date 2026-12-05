@@ -88,7 +88,7 @@ def get_settings() -> Settings:
         agent_session_dir=Path(
             os.getenv("RFA_AGENT_SESSION_DIR", str(data_dir / "agent_sessions"))
         ),
-        api_base_url=os.getenv("RFA_API_BASE_URL", "http://127.0.0.1:8001"),
+        api_base_url=os.getenv("RFA_API_BASE_URL", "http://127.0.0.1:8000"),
         llm_enabled=_env_bool("RFA_LLM_ENABLED", False),
         llm_provider=os.getenv("RFA_LLM_PROVIDER", "opencode-go"),
         llm_model=os.getenv("RFA_LLM_MODEL", "deepseek-v4.1-flash"),

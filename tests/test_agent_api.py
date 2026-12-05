@@ -152,15 +152,27 @@ def test_pi_airport_explanation_uses_the_edited_scenario_and_trace(tmp_path) -> 
         client_factory=ApiFakeClient,
     )
     with TestClient(_app(tmp_path, manager)) as client:
-        scenario = client.get("/api/airport/scenario").json()
+        workspace = client.post("/api/airport/workspaces").json()
+        scenario = workspace["scenario"]
         scenario["fault"]["repair_minutes"] = 5
-        session_id = client.post("/api/agent/sessions").json()["session_id"]
+        analyst_token = workspace["tokens"]["experiment_analysis"]
+        analyst = {"Authorization": f"Bearer {analyst_token}"}
+        developer_token = workspace["tokens"]["model_development"]
+        developer = {"Authorization": f"Bearer {developer_token}"}
+        experiment = {key: scenario[key] for key in ("end", "fault")}
+        run = client.post("/api/airport/simulate", json=experiment, headers=analyst)
+        assert run.status_code == 200, run.text
+        session = client.post("/api/agent/sessions", headers=analyst)
+        assert session.status_code == 200, session.text
+        session_id = session.json()["session_id"]
+        messages_url = f"/api/agent/sessions/{session_id}/messages"
+        assert client.post(messages_url, json={"message": "越权"}, headers=developer).status_code == 403
+        forged = {"message": "越权", "context": {"airport": {"assistant_role": "model_development"}}}
+        assert client.post(messages_url, json=forged, headers=analyst).status_code == 422
         response = client.post(
-            f"/api/agent/sessions/{session_id}/messages",
-            json={
-                "message": "解释维修时间变长后的影响",
-                "airport": {"scenario": scenario, "include_trace": True},
-            },
+            messages_url,
+            headers=analyst,
+            json={"message": "解释维修时间变长后的影响"},
         )
         assert response.status_code == 202, response.text
         prompt = manager.sessions[session_id].client.prompt_text

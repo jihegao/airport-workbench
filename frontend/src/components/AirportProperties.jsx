@@ -23,7 +23,7 @@ function SelectField({ label, value, options, onChange }) {
   );
 }
 
-export default function AirportProperties({ scenario, onChange, disabled }) {
+export default function AirportProperties({ scenario, onChange, disabled, canEditModel, canConfigureRun }) {
   const capabilityOptions = scenario
     ? [...new Set(scenario.aircraft.flatMap((aircraft) => Object.keys(aircraft.preparation_minutes)))]
         .map((key) => [key, capabilityNames[key] || key])
@@ -52,11 +52,12 @@ export default function AirportProperties({ scenario, onChange, disabled }) {
 
   return (
     <details className="airport-properties" open>
-      <summary>属性与参数</summary>
+      <summary>属性与参数 <span className="permission-access">{canEditModel ? "模型可编辑" : "模型只读"}</span></summary>
       {scenario && (
-        <fieldset className="airport-properties-body" disabled={disabled} aria-label="可编辑机场模型参数">
+        <fieldset className="airport-properties-body" disabled={disabled} aria-label="机场模型及实验配置">
+          <fieldset className="airport-permission-group" disabled={!canConfigureRun} aria-label="实验分析权限：配置运行条件">
           <details className="airport-parameter-group" open>
-            <summary>仿真与故障</summary>
+            <summary>实验运行条件 <span className="permission-access">{canConfigureRun ? "可编辑" : "实验分析可编辑"}</span></summary>
             <div className="airport-fields">
               <NumberField label="仿真结束（分）" min={1} value={scenario.end}
                 onChange={(end) => onChange({ ...scenario, end })} />
@@ -70,7 +71,9 @@ export default function AirportProperties({ scenario, onChange, disabled }) {
                 onChange={(value) => updateFault("inspection_minutes", value)} />
             </div>
           </details>
+          </fieldset>
 
+          <fieldset className="airport-permission-group" disabled={!canEditModel} aria-label="模型开发权限：编辑模型参数">
           {scenario.tasks.map((task) => (
             <details className="airport-parameter-group" key={task.id}>
               <summary>任务 {task.id}</summary>
@@ -117,6 +120,7 @@ export default function AirportProperties({ scenario, onChange, disabled }) {
               ))}
             </div>
           </details>
+          </fieldset>
         </fieldset>
       )}
     </details>

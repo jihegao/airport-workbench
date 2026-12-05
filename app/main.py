@@ -54,6 +54,7 @@ def create_app(
         app_settings.experiments_dir
     )
     app.state.agent_manager = agent_manager or AgentSessionManager(app_settings)
+    app.state.airport_access = {}
 
     @app.on_event("startup")
     async def _start_agent_manager() -> None:

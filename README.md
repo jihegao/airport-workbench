@@ -21,10 +21,10 @@
 ```sh
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-打开 [机场模型](http://127.0.0.1:8001/#airport)。Pi 使用本机已有的 OpenCode Go 授权。
+打开 [机场建模助手](http://127.0.0.1:8000/)。Pi 使用本机已有的 OpenCode Go 授权。
 
 前端构建产物位于 `web/`，FastAPI 会直接托管。
 
@@ -41,7 +41,7 @@ npm run build
 终端 1 在仓库根目录启动后端。
 
 ```sh
-.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 终端 2 启动前端开发服务器。
@@ -51,7 +51,7 @@ cd frontend
 npm run dev
 ```
 
-打开 [机场模型开发视图](http://127.0.0.1:5174/#airport)。Vite 将 `/api` 和 `/health` 代理到本仓库的 FastAPI 服务。
+打开 [机场建模助手开发视图](http://127.0.0.1:5174/)。Vite 将 `/api` 和 `/health` 代理到本仓库的 FastAPI 服务。
 
 ## 测试
 

@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import Field
-from starlette.concurrency import run_in_threadpool
 
 from app.agent.requirements import (
     RequirementAnalysis,
@@ -23,23 +22,16 @@ from app.agent.session import (
     AgentUnavailable,
 )
 from app.api.deps import get_agent_manager, get_experiment_store
+from app.api.airport_routes import AirportAccess, airport_access
 from app.domain.process_ir import StrictModel
 from app.experiments.store import ExperimentNotFound, ExperimentStore
-from app.simulation.airport import AirportScenario, run_airport
-from app.simulation.errors import SimulationRuntimeError
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
-
-
-class AirportExplanation(StrictModel):
-    scenario: AirportScenario
-    include_trace: bool = False
 
 
 class AgentMessageRequest(StrictModel):
     message: str = Field(min_length=1, max_length=100000)
     context: dict[str, Any] | None = None
-    airport: AirportExplanation | None = None
 
 
 class SimulationResultRequest(StrictModel):
@@ -106,6 +98,8 @@ def _sse(event: dict[str, Any]) -> str:
 
 
 def _agent_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, HTTPException):
+        return exc
     if isinstance(exc, AgentSessionNotFound):
         return HTTPException(status_code=404, detail=str(exc))
     if isinstance(exc, AgentSessionBusy):
@@ -115,6 +109,11 @@ def _agent_error(exc: Exception) -> HTTPException:
     if isinstance(exc, (PiRpcError, AgentError)):
         return HTTPException(status_code=502, detail=str(exc))
     return HTTPException(status_code=500, detail="Agent 服务内部错误。")
+
+
+def require_agent_access(session, access: AirportAccess | None) -> None:
+    if session.airport_access_token != (access.token if access else None):
+        raise HTTPException(status_code=403, detail="当前凭据不能操作此 Agent 会话。")
 
 
 @router.get("/health")
@@ -133,16 +132,18 @@ def list_agent_sessions(manager=Depends(get_agent_manager)) -> dict[str, Any]:
             "current_task_id": item["current_task_id"],
         }
         for item in manager.list_sessions()
+        if manager.get_session(item["session_id"]).airport_access_token is None
     ]
     return {"sessions": sessions}
 
 
 @router.post("/sessions")
 async def create_agent_session(
+    access: Annotated[AirportAccess | None, Depends(airport_access)],
     manager=Depends(get_agent_manager),
 ) -> dict[str, Any]:
     try:
-        session = await manager.create_session()
+        session = await manager.create_session(airport_access_token=access.token if access else None)
     except Exception as exc:
         raise _agent_error(exc) from exc
     return session.snapshot()
@@ -151,10 +152,13 @@ async def create_agent_session(
 @router.get("/sessions/{session_id}")
 def get_agent_session(
     session_id: str,
+    access: Annotated[AirportAccess | None, Depends(airport_access)],
     manager=Depends(get_agent_manager),
 ) -> dict[str, Any]:
     try:
-        return manager.get_session(session_id).snapshot()
+        session = manager.get_session(session_id)
+        require_agent_access(session, access)
+        return session.snapshot()
     except Exception as exc:
         raise _agent_error(exc) from exc
 
@@ -163,22 +167,30 @@ def get_agent_session(
 async def send_agent_message(
     session_id: str,
     body: AgentMessageRequest,
+    access: Annotated[AirportAccess | None, Depends(airport_access)],
     manager=Depends(get_agent_manager),
 ) -> dict[str, Any]:
     try:
+        session = manager.get_session(session_id)
+        require_agent_access(session, access)
         context = body.context
-        if body.airport is not None:
-            scenario = body.airport.scenario
-            result = await run_in_threadpool(run_airport, scenario) if body.airport.include_trace else None
-            context = {
-                "airport": {
-                    "scenario": scenario.model_dump(mode="json"),
-                    "result": result.model_dump(mode="json", exclude_none=True) if result else None,
-                },
-            }
+        if (access is not None and context is not None) or (context is not None and "airport" in context):
+            raise HTTPException(status_code=422, detail="机场助手的模型和实验结果由服务端提供。")
+        if access is not None:
+            workspace = access.workspace
+            async with workspace.lock:
+                scenario = workspace.model.model_dump(mode="json")
+                result = None
+                if access.role == "experiment_analysis":
+                    scenario.update(workspace.experiment.model_dump(mode="json"))
+                    if workspace.result is not None:
+                        result = workspace.result.model_dump(mode="json", exclude_none=True)
+                context = {"airport": {
+                    "assistant_role": access.role,
+                    "scenario": scenario,
+                    "result": result,
+                }}
         task = await manager.send_message(session_id, body.message, context)
-    except SimulationRuntimeError as exc:
-        raise HTTPException(status_code=422, detail={"code": exc.code, "message": exc.message}) from exc
     except Exception as exc:
         raise _agent_error(exc) from exc
     return {
@@ -203,6 +215,7 @@ def record_simulation_result(
 
     try:
         session = manager.get_session(session_id)
+        require_agent_access(session, None)
         record = experiment_store.get(body.result_id)
     except ExperimentNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -222,9 +235,11 @@ def record_simulation_result(
 @router.post("/sessions/{session_id}/cancel")
 async def cancel_agent_task(
     session_id: str,
+    access: Annotated[AirportAccess | None, Depends(airport_access)],
     manager=Depends(get_agent_manager),
 ) -> dict[str, Any]:
     try:
+        require_agent_access(manager.get_session(session_id), access)
         return await manager.cancel(session_id)
     except Exception as exc:
         raise _agent_error(exc) from exc
@@ -233,9 +248,11 @@ async def cancel_agent_task(
 @router.delete("/sessions/{session_id}")
 async def delete_agent_session(
     session_id: str,
+    access: Annotated[AirportAccess | None, Depends(airport_access)],
     manager=Depends(get_agent_manager),
 ) -> dict[str, Any]:
     try:
+        require_agent_access(manager.get_session(session_id), access)
         await manager.delete_session(session_id)
     except Exception as exc:
         raise _agent_error(exc) from exc

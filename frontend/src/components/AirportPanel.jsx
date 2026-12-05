@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
 import AirportAgent from "./AirportAgent";
@@ -179,41 +179,93 @@ function Diagram({ activeStep }) {
   );
 }
 
-export default function AirportPanel({ hidden }) {
+export default function AirportPanel({ activeView, navigation }) {
   const [scenario, setScenario] = useState(null);
+  const [tokens, setTokens] = useState(null);
+  const [modelDraft, setModelDraft] = useState(null);
+  const [experimentDraft, setExperimentDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const workspaceRequest = useRef(null);
   const [loadError, setLoadError] = useState("");
   const [result, setResult] = useState(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(null);
+  const [playbackTime, setPlaybackTime] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [assistantRole, setAssistantRole] = useState("model_development");
+  const canEditModel = assistantRole === "model_development";
+  const canConfigureRun = assistantRole === "experiment_analysis";
 
   useEffect(() => {
-    if (hidden || scenario) return;
     let current = true;
-    setLoadError("");
-    api.getAirportScenario().then((loaded) => {
-      if (current) setScenario(loaded);
+    workspaceRequest.current ??= api.createAirportWorkspace();
+    workspaceRequest.current.then((workspace) => {
+      if (current) {
+        setTokens(workspace.tokens);
+        setScenario(workspace.scenario);
+      }
     }).catch((failure) => {
       if (current) setLoadError(failure.message);
     });
     return () => { current = false; };
-  }, [hidden, scenario]);
+  }, []);
+
+  useEffect(() => {
+    if (!playing || !result || !scenario) return undefined;
+    const timer = window.setInterval(() => {
+      setPlaybackTime((time) => Math.min(scenario.end, time + 1));
+    }, 550);
+    return () => window.clearInterval(timer);
+  }, [playing, result, scenario]);
+
+  useEffect(() => {
+    if (playing && scenario && playbackTime >= scenario.end) setPlaying(false);
+  }, [playing, playbackTime, scenario]);
+
+  function clearPlayback() {
+    setSelected(null);
+    setPlaybackTime(0);
+    setPlaying(false);
+  }
 
   function changeScenario(next) {
-    setScenario(next);
-    setResult(null);
-    setSelected(null);
+    const { end, fault, ...model } = next;
+    if (canEditModel) setModelDraft(model);
+    if (canConfigureRun) setExperimentDraft({ end, fault });
     setError("");
   }
 
+  async function saveModel() {
+    if (!canEditModel || !modelDraft || saving || running) return;
+    setSaving(true);
+    setError("");
+    try {
+      const model = await api.updateAirportModel(tokens.model_development, modelDraft);
+      setScenario((previous) => ({ ...previous, ...model }));
+      setModelDraft(null);
+      setResult(null);
+      clearPlayback();
+    } catch (failure) {
+      setError(`模型应用失败：${failure.message}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function simulate() {
+    if (!canConfigureRun || !scenario || running || saving) return;
+    const experiment = experimentDraft ?? { end: scenario.end, fault: scenario.fault };
     setRunning(true);
     setError("");
     try {
-      setResult(await api.simulateAirport(scenario));
-      setSelected(null);
+      const run = await api.simulateAirport(tokens.experiment_analysis, experiment);
+      setScenario((previous) => ({ ...previous, ...experiment }));
+      setExperimentDraft(null);
+      setResult(run);
+      clearPlayback();
     } catch (failure) {
-      setError(failure.message);
+      setError(`仿真运行失败：${failure.message}`);
     } finally {
       setRunning(false);
     }
@@ -221,6 +273,8 @@ export default function AirportPanel({ hidden }) {
 
   function selectEvent(event, step) {
     setSelected({ seq: event.seq, step });
+    setPlaybackTime(event.time);
+    setPlaying(false);
     if (step) {
       document.getElementById(`airport-step-${step}`)?.scrollIntoView({
         block: "nearest",
@@ -230,65 +284,230 @@ export default function AirportPanel({ hidden }) {
   }
 
   const completed = result ? Object.values(result.tasks).filter((state) => state === "completed").length : 0;
+  const snapshot = scenario ? airportSnapshot(scenario, result, playbackTime) : null;
+  const settings = scenario && {
+    ...scenario,
+    ...(canEditModel ? modelDraft : experimentDraft),
+  };
+
   return (
-    <main className="airport-page" hidden={hidden}>
+    <main className="airport-page">
       <div className="airport-content">
-        <header className="airport-title">
-          <h1>机场运营泳道图</h1>
-          <button className="button primary" type="button" onClick={simulate} disabled={running || !scenario}>
-            {running ? "运行中…" : "运行仿真"}
-          </button>
-        </header>
-        <div className="airport-grid">
-          <AirportAgent scenario={scenario} hasTrace={result !== null} />
-          <section className="airport-graph" aria-label="机场运营业务流程">
-            <div className="airport-legend">
-              <span><i aria-hidden="true" />流程与事件</span>
-              <span><i className="is-data" aria-hidden="true" />决策数据</span>
+        <div className="airport-workspace">
+          <aside className="airport-agent-rail" aria-label="建模助手">
+            <header className="identity airport-identity">
+              <div className="logo" aria-hidden="true">AM</div>
+              <h1>机场建模助手</h1>
+            </header>
+            <div className="assistant-mode-picker" role="group" aria-label="选择助手身份">
+              <button type="button" aria-pressed={canEditModel} onClick={() => setAssistantRole("model_development")}>
+                模型开发
+              </button>
+              <button type="button" aria-pressed={canConfigureRun} onClick={() => setAssistantRole("experiment_analysis")}>
+                实验分析
+              </button>
             </div>
-            <div className="airport-diagram-scroll" role="region" aria-label="可横向滚动的五泳道图" tabIndex={0}>
-              <Diagram activeStep={selected?.step} />
+            <p className="assistant-permission-copy">{canEditModel ? "可编辑模型参数 · 仿真由实验分析助手运行" : "模型只读 · 可配置运行条件并执行仿真"}</p>
+            <div hidden={assistantRole !== "model_development"}>
+              <AirportAgent role="model_development" token={tokens?.model_development} hasTrace={result !== null} />
+            </div>
+            <div hidden={assistantRole !== "experiment_analysis"}>
+              <AirportAgent role="experiment_analysis" token={tokens?.experiment_analysis} hasTrace={result !== null} />
+            </div>
+          </aside>
+          <section className="airport-view-main" aria-label="机场模型工作区">
+            <div className="airport-view-toolbar">
+              {navigation}
+              {canEditModel && modelDraft && (
+                <button className="button primary compact" type="button" onClick={saveModel} disabled={saving || running}>
+                  {saving ? "正在应用…" : "应用模型"}
+                </button>
+              )}
+              {canConfigureRun && (
+                <button className="button primary compact" type="button" onClick={simulate} disabled={running || saving || !scenario}>
+                  {running ? "正在运行…" : result ? "重新运行仿真" : "运行仿真"}
+                </button>
+              )}
+            </div>
+            <div className="airport-view-body">
+              {loadError && <p className="airport-error airport-page-error" role="alert">模型参数加载失败：{loadError}</p>}
+              {error && <p className="airport-error airport-page-error" role="alert">{error}</p>}
+              {scenario && result && (
+                <section className="airport-playback" aria-label="仿真时间回放">
+                  <div className="playback-clock"><strong>{playbackTime}</strong><span>分</span><i>/</i><span>{scenario.end} 分</span></div>
+                  <button className="button compact" type="button" onClick={() => {
+                    if (playbackTime >= scenario.end) setPlaybackTime(0);
+                    setPlaying((value) => !value);
+                  }}>{playing ? "暂停回放" : "播放回放"}</button>
+                  <input
+                    aria-label="仿真时间"
+                    type="range"
+                    min="0"
+                    max={scenario.end}
+                    step="1"
+                    value={playbackTime}
+                    onChange={(event) => { setPlaying(false); setPlaybackTime(Number(event.target.value)); }}
+                  />
+                  <span className="playback-end">{result.events.length} 条运行事件</span>
+                </section>
+              )}
+              {activeView === "logic" && (
+                <div className="airport-grid airport-logic-grid" role="tabpanel" id="airport-view-panel" aria-labelledby="airport-tab-logic">
+                  <section className="airport-graph" aria-label="机场运营业务流程">
+                    <div className="airport-legend">
+                      <span><i aria-hidden="true" />流程与事件</span>
+                      <span><i className="is-data" aria-hidden="true" />决策数据</span>
+                      <span className="logic-status">{result ? `回放至 ${playbackTime} 分` : "逻辑结构"}</span>
+                    </div>
+                    <div className="airport-diagram-scroll" role="region" aria-label="可横向滚动的五泳道图" tabIndex={0}>
+                      <Diagram activeStep={selected?.step} />
+                    </div>
+                  </section>
+                  <aside className="airport-sidebar" aria-label="模型参数与仿真事件">
+                    <AirportProperties scenario={settings} onChange={changeScenario} disabled={running || saving} canEditModel={canEditModel} canConfigureRun={canConfigureRun} />
+                    <section className="airport-trace" aria-labelledby="airport-trace-heading" aria-busy={running}>
+                      <header className="airport-trace-heading">
+                        <h2 id="airport-trace-heading">运行事件</h2>
+                        <p role="status">{result ? `${completed}/${Object.keys(result.tasks).length} 项任务完成 · ${result.events.length} 条事件` : "运行仿真后查看事件"}</p>
+                      </header>
+                      <EventList result={result} selected={selected} onSelect={selectEvent} />
+                    </section>
+                  </aside>
+                </div>
+              )}
+
+              {activeView === "fleet" && scenario && snapshot && (
+                <section className="airport-fleet-view" role="tabpanel" id="airport-view-panel" aria-labelledby="airport-tab-fleet">
+                  <div className="fleet-summary" aria-label="机群运行摘要">
+                    <div><span>机群规模</span><strong>{scenario.aircraft.length}</strong><small>架</small></div>
+                    <div><span>可用飞机</span><strong>{countAircraft(snapshot, "available")}</strong><small>架</small></div>
+                    <div><span>执行任务</span><strong>{countAircraft(snapshot, "flying")}</strong><small>架</small></div>
+                    <div><span>维修保障</span><strong>{countAircraft(snapshot, "maintenance")}</strong><small>架</small></div>
+                    <div><span>任务完成</span><strong>{Object.values(snapshot.tasks).filter((state) => state === "completed").length}</strong><small>项</small></div>
+                  </div>
+                  <div className="fleet-section-heading"><h2>飞机实时状态</h2><span>{result ? `仿真时刻 ${playbackTime} / ${scenario.end} 分` : "运行仿真后显示状态变化"}</span></div>
+                  <div className="fleet-aircraft-list">
+                    {scenario.aircraft.map((aircraft) => {
+                      const current = snapshot.aircraft[aircraft.id];
+                      return (
+                        <article className={`aircraft-row state-${current.state}`} key={aircraft.id}>
+                          <div className="aircraft-mark" aria-hidden="true">{aircraft.id.slice(0, 2)}</div>
+                          <div className="aircraft-main">
+                            <div className="aircraft-title"><h3>{aircraft.id}</h3><span className={`status-tag state-${current.state}`}>{aircraftStateName(current.state)}</span></div>
+                            <p>{current.taskId ? `关联任务 ${current.taskId}` : "当前无绑定任务"}</p>
+                            <div className="capability-list">{Object.entries(aircraft.preparation_minutes).map(([capability, minutes]) => <span key={capability}>{capabilityName(capability)} <b>准备 {minutes} 分</b></span>)}</div>
+                          </div>
+                          <div className="aircraft-task"><span>任务状态</span><strong>{current.taskId ? taskStateName(snapshot.tasks[current.taskId]) : "待分配"}</strong></div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                  {result && <section className="fleet-task-table" aria-label="任务执行状态"><div className="fleet-section-heading"><h2>任务执行情况</h2><span>{Object.keys(snapshot.tasks).length} 项任务</span></div><div className="task-table-head"><span>任务</span><span>当前状态</span><span>所需能力</span><span>派飞窗口</span></div>{scenario.tasks.map((task) => <div className="task-table-row" key={task.id}><strong>{task.id}</strong><span>{taskStateName(snapshot.tasks[task.id])}</span><span>{capabilityName(task.capability)}</span><span>0–{task.dispatch_window_end} 分</span></div>)}</section>}
+                </section>
+              )}
+
+              {activeView === "support" && scenario && snapshot && (
+                <section className="airport-support-view" role="tabpanel" id="airport-view-panel" aria-labelledby="airport-tab-support">
+                  <section className="crew-status-panel">
+                    <div className="crew-panel-heading"><div><h2>保障班组</h2><p>当前模型配置的单班组资源</p></div><span className={`status-tag ${snapshot.crew ? "state-busy" : "state-available"}`}>{snapshot.crew ? "作业中" : "可用"}</span></div>
+                    <div className="crew-resource-line"><strong>{scenario.crew_id}</strong><span>{snapshot.crew ? `${snapshot.crew.kind === "maintenance" ? "维修与验收" : "任务保障"} · ${snapshot.crew.taskId || snapshot.crew.aircraftId}` : "当前无占用作业"}</span></div>
+                    {snapshot.crew && <div className="crew-progress"><div><span>作业进度</span><b>{Math.max(0, playbackTime - snapshot.crew.startedAt)} / {Math.max(1, snapshot.crew.endsAt - snapshot.crew.startedAt)} 分</b></div><span className="crew-progress-track"><i style={{ transform: `scaleX(${Math.min(1, Math.max(0, (playbackTime - snapshot.crew.startedAt) / Math.max(1, snapshot.crew.endsAt - snapshot.crew.startedAt)))})` }} /></span></div>}
+                  </section>
+                  <section className="support-worktypes"><div className="fleet-section-heading"><h2>保障作业类型</h2><span>模型定义的标准用时</span></div>{Object.entries(scenario.support_minutes).map(([name, minutes]) => <div className="support-worktype" key={name}><span className="support-worktype-icon" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span><div><strong>{supportName(name)}</strong><small>保障作业 · {scenario.crew_id}</small></div><b>{minutes} 分</b></div>)}</section>
+                  <section className="support-queue"><div className="fleet-section-heading"><h2>作业排程</h2><span>{snapshot.queue.length} 项待处理</span></div>{snapshot.queue.length ? <ol>{snapshot.queue.map((job) => <li key={job.jobId}><span>{job.kind === "maintenance" ? "维修" : supportName(job.requirement || "任务保障")}</span><strong>{job.taskId || job.aircraftId}</strong><small>计划 {job.startAt}–{job.endsAt} 分</small></li>)}</ol> : <p className="support-empty">当前没有排队中的保障作业</p>}</section>
+                  <section className="support-event-list"><div className="fleet-section-heading"><h2>保障事件</h2><span>{result ? `${snapshot.visibleEvents.length} 条 · 截至 ${playbackTime} 分` : "运行仿真后显示"}</span></div><EventList result={result ? { events: snapshot.visibleEvents.filter((event) => ["support_plan_created", "maintenance_planned", "waiting_for_crew", "crew_started", "repair_started", "repair_completed", "inspection_started", "inspection_passed", "support_completed", "crew_released", "crew_plan_adjusted", "support_plan_cancelled"].includes(event.event_type)) } : null} selected={selected} onSelect={selectEvent} /></section>
+                </section>
+              )}
             </div>
           </section>
-          <aside className="airport-sidebar" aria-label="机场属性与事件">
-            <AirportProperties scenario={scenario} onChange={changeScenario} disabled={running} />
-            <section className="airport-trace" aria-labelledby="airport-trace-heading" aria-busy={running}>
-              <header className="airport-trace-heading">
-                <h2 id="airport-trace-heading">事件轨迹</h2>
-                <p role="status">
-                  {result
-                    ? `${completed}/${Object.keys(result.tasks).length} 项任务完成 · ${result.events.length} 条事件`
-                    : "运行仿真后显示事件"}
-                </p>
-              </header>
-              {loadError && <p className="airport-error" role="alert">参数加载失败。{loadError}</p>}
-              {error && <p className="airport-error" role="alert">仿真运行失败。{error}</p>}
-              {result && (
-                <ol className="airport-events" aria-label="按仿真时间排序的事件">
-                  {result.events.map((event) => {
-                    const [label, step] = detailsFor(event);
-                    return (
-                      <li key={event.seq}>
-                        <button
-                          type="button" className="airport-event"
-                          aria-pressed={selected?.seq === event.seq}
-                          onClick={() => selectEvent(event, step)}
-                        >
-                          <time dateTime={`PT${event.time}M`}>{event.time} 分</time>
-                          <span className="airport-event-info">
-                            <strong>{label}</strong>
-                            <span>{roles[event.data.actor]} · {describeEvent(event)}</span>
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ol>
-              )}
-            </section>
-          </aside>
         </div>
       </div>
     </main>
   );
+}
+
+function EventList({ result, selected, onSelect }) {
+  if (!result) return <p className="event-empty">运行仿真后显示事件轨迹</p>;
+  if (!result.events.length) return <p className="event-empty">当前时间之前没有事件</p>;
+  return (
+    <ol className="airport-events" aria-label="按仿真时间排序的事件">
+      {result.events.map((event) => {
+        const [label, step] = detailsFor(event);
+        return <li key={event.seq}><button type="button" className="airport-event" aria-pressed={selected?.seq === event.seq} onClick={() => onSelect(event, step)}><time dateTime={`PT${event.time}M`}>{event.time} 分</time><span className="airport-event-info"><strong>{label}</strong><span>{roles[event.data.actor]} · {describeEvent(event)}</span></span></button></li>;
+      })}
+    </ol>
+  );
+}
+
+function airportSnapshot(scenario, result, time) {
+  const aircraft = Object.fromEntries(scenario.aircraft.map(({ id }) => [id, { state: "available", taskId: null }]));
+  const tasks = Object.fromEntries(scenario.tasks.map(({ id }) => [id, "not_arrived"]));
+  let crew = null;
+  const jobs = new Map();
+  const visibleEvents = (result?.events || []).filter((event) => event.time <= time);
+  for (const event of visibleEvents) {
+    const data = event.data || {};
+    const id = event.entity_id;
+    switch (event.event_type) {
+      case "task_arrived": tasks[id] = "waiting_aircraft"; break;
+      case "aircraft_assigned":
+        tasks[id] = "assigned";
+        aircraft[data.aircraft_id] = { state: "reserved", taskId: id };
+        break;
+      case "waiting_for_aircraft": tasks[id] = "waiting_aircraft"; break;
+      case "fault_detected":
+        aircraft[id] = { state: "maintenance_pending", taskId: data.task_id || null };
+        break;
+      case "aircraft_unbound":
+        if (data.aircraft_id && aircraft[data.aircraft_id]?.state !== "maintenance_pending") aircraft[data.aircraft_id] = { ...aircraft[data.aircraft_id], state: "available", taskId: null };
+        if (data.reason === "preflight_fault") tasks[id] = "waiting_aircraft";
+        break;
+      case "support_plan_created":
+      case "maintenance_planned":
+        jobs.set(data.job_id, { jobId: data.job_id, kind: data.job_kind, taskId: data.task_id, aircraftId: id, requirement: data.support_requirement, startAt: data.planned_start, endsAt: data.planned_end });
+        break;
+      case "crew_started":
+        crew = { ...jobs.get(data.job_id), jobId: data.job_id, kind: data.job_kind, taskId: data.task_id, aircraftId: id, startedAt: event.time, endsAt: data.planned_end };
+        break;
+      case "repair_started": aircraft[id] = { state: "repairing", taskId: null }; break;
+      case "inspection_started": aircraft[id] = { state: "inspecting", taskId: null }; break;
+      case "crew_released": jobs.delete(data.job_id); crew = null; break;
+      case "support_plan_cancelled":
+      case "support_plan_invalidated": jobs.delete(data.job_id); break;
+      case "crew_plan_adjusted": {
+        const prior = jobs.get(data.job_id);
+        if (prior) jobs.set(data.job_id, { ...prior, startAt: data.planned_start, endsAt: data.planned_end });
+        break;
+      }
+      case "task_dispatched":
+        tasks[id] = "flying";
+        aircraft[data.aircraft_id] = { state: "flying", taskId: id };
+        break;
+      case "task_completed": tasks[id] = "completed"; break;
+      case "task_expired": tasks[id] = "expired"; break;
+      case "aircraft_available": aircraft[id] = { state: "available", taskId: null }; break;
+      default: break;
+    }
+  }
+  return { aircraft, tasks, crew, queue: [...jobs.values()].filter((job) => job.jobId !== crew?.jobId).sort((a, b) => a.startAt - b.startAt), visibleEvents };
+}
+
+function countAircraft(snapshot, state) {
+  return Object.values(snapshot.aircraft).filter(({ state: value }) => state === "maintenance" ? ["maintenance_pending", "repairing", "inspecting"].includes(value) : value === state).length;
+}
+
+function aircraftStateName(state) {
+  return ({ available: "可用", reserved: "已锁定", flying: "执行任务", maintenance_pending: "待维修", repairing: "维修中", inspecting: "验收中" })[state] || state;
+}
+
+function taskStateName(state) {
+  return ({ not_arrived: "未到达", waiting_aircraft: "等待飞机", assigned: "已分配", flying: "执行中", completed: "已完成", expired: "已超期" })[state] || state;
+}
+
+function capabilityName(value) {
+  return ({ patrol: "巡查", transport: "运输" })[value] || value;
+}
+
+function supportName(value) {
+  return ({ patrol_preflight: "巡查任务保障", transport_preflight: "运输任务保障" })[value] || value.replaceAll("_", " ");
 }

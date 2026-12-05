@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from secrets import token_urlsafe
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -185,9 +186,17 @@ def build_agent_prompt(message: str, context: dict[str, Any] | None) -> str:
         return message
     airport = context.get("airport")
     if isinstance(airport, dict):
+        role = airport.get("assistant_role")
+        if role == "model_development":
+            role_guidance = "模型开发助手：聚焦泳道逻辑、任务、飞机、班组与保障参数。可以指出问题并给出具体字段级修改建议；不得配置或启动仿真，不得把建议说成已经应用，也不得引用实验结果。"
+        elif role == "experiment_analysis":
+            role_guidance = "实验分析助手：机场模型只读。可以分析输入的实际仿真轨迹，建议实验运行条件；用户通过实验配置界面调整仿真时长和故障注入并运行。不得声称修改了模型，也不得在没有轨迹时编造运行指标。"
+        else:
+            raise ValueError(f"Unsupported airport assistant role: {role!r}")
         return "\n".join([
             "[机场运营模型解释]",
             "用中文解释当前机场模型、参数及提供的实际事件。时间单位为分钟。",
+            role_guidance,
             "任务信息表释放任务。任务控制员按优先级和可用性分配健康且具备所需能力的飞机，并复核派飞窗口。",
             "保障控制员用任务保障时间加该飞机的准备时间排程。保障系统使用同一个班组，预约依次执行。",
             "派飞前故障使飞机退出候选，撤销未开工预约，解除任务绑定，等待符合条件的飞机重新分配。",
@@ -235,6 +244,7 @@ class AgentSession:
         self.settings = settings
         self.session_id = session_id
         self.client = client
+        self.airport_access_token: str | None = None
         self.created_at = _utc_now()
         self.last_activity = self.created_at
         self.status = "starting"
@@ -970,13 +980,14 @@ class AgentSessionManager:
             on_exit=on_exit,
         )
 
-    async def create_session(self) -> AgentSession:
+    async def create_session(self, *, airport_access_token: str | None = None) -> AgentSession:
         async with self._lock:
             if len(self.sessions) >= self.settings.agent_max_sessions:
                 raise AgentUnavailable(
                     "Agent 会话数量已达到上限，请先关闭其他会话。"
                 )
-            session_id = _new_id("ags")
+            # Airport sessions use this unlisted identifier for the read-only SSE stream.
+            session_id = f"ags_{token_urlsafe(32)}" if airport_access_token else _new_id("ags")
             session: AgentSession | None = None
             client: Any = None
             try:
@@ -1004,6 +1015,7 @@ class AgentSessionManager:
                     session_id=session_id,
                     client=client,
                 )
+                session.airport_access_token = airport_access_token
                 await client.start()
                 session.status = "idle"
                 session.emit(

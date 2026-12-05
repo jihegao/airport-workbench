@@ -9,11 +9,11 @@ export class ApiError extends Error {
 
 async function request(path, options = {}) {
   const response = await fetch(path, {
+    ...options,
     headers: {
       "Content-Type": "application/json",
       ...(options.headers || {}),
     },
-    ...options,
   });
   const text = await response.text();
   let payload = null;
@@ -27,6 +27,7 @@ async function request(path, options = {}) {
   if (!response.ok) {
     const detail = payload && payload.detail;
     const message =
+      (Array.isArray(payload?.issues) && payload.issues.map((issue) => issue.message).filter(Boolean).join("；")) ||
       (typeof detail === "string" ? detail : null) ||
       (detail && typeof detail === "object" && typeof detail.message === "string"
         ? detail.message
@@ -38,13 +39,21 @@ async function request(path, options = {}) {
   return payload;
 }
 
+const authorize = (token) => ({ Authorization: `Bearer ${token}` });
+
 export const api = {
   health: () => request("/health"),
   meta: () => request("/api/meta"),
-  getAirportScenario: () => request("/api/airport/scenario"),
-  simulateAirport: (scenario) => request("/api/airport/simulate", {
+  createAirportWorkspace: () => request("/api/airport/workspaces", { method: "POST" }),
+  updateAirportModel: (token, model) => request("/api/airport/model", {
+    method: "PUT",
+    headers: authorize(token),
+    body: JSON.stringify(model),
+  }),
+  simulateAirport: (token, experiment) => request("/api/airport/simulate", {
     method: "POST",
-    body: JSON.stringify(scenario),
+    headers: authorize(token),
+    body: JSON.stringify(experiment),
   }),
   listProcesses: () => request("/api/processes"),
   getProcess: (processId, version = null) =>
@@ -120,9 +129,10 @@ export const api = {
   getExperiment: (resultId) =>
     request(`/api/experiments/${encodeURIComponent(resultId)}`),
   agentHealth: () => request("/api/agent/health"),
-  createAgentSession: () =>
+  createAgentSession: (token) =>
     request("/api/agent/sessions", {
       method: "POST",
+      headers: token ? authorize(token) : undefined,
       body: JSON.stringify({}),
     }),
   getAgentSession: (sessionId) =>
@@ -132,10 +142,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ message, context }),
     }),
-  explainAirport: (sessionId, message, scenario, includeTrace) =>
+  explainAirport: (sessionId, token, message) =>
     request(`/api/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {
       method: "POST",
-      body: JSON.stringify({ message, airport: { scenario, include_trace: includeTrace } }),
+      headers: authorize(token),
+      body: JSON.stringify({ message }),
     }),
   cancelAgentTask: (sessionId) =>
     request(`/api/agent/sessions/${encodeURIComponent(sessionId)}/cancel`, {

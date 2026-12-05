@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "layout-transition",
+        "value": "*",
+        "files": [
+          "frontend/src/styles.css"
+        ],
+        "createdAt": "2026-12-05T09:26:32.782Z",
+        "reason": "Agent: line 853 transitions SVG edge stroke-width; it changes path paint only and does not resize layout boxes"
+      }
+    ]
+  }
+}
