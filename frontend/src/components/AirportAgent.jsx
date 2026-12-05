@@ -120,7 +120,7 @@ export default function AirportAgent({ role, token, runId, sampleIndex, hasRepla
       setMessages((previous) => previous.some(({ id: key }) => key === data.id)
         ? previous : [...previous, { ...data, complete: true }]);
     });
-    for (const kind of ["airport_model_applied", "airport_experiment_configured", "airport_batch_completed"]) {
+    for (const kind of ["airport_model_applied", "airport_experiment_configured", "airport_batch_completed", "airport_run_deleted"]) {
       source.addEventListener(kind, (event) => {
         const data = readEvent(event);
         if (data) workspaceChange.current(kind, data);

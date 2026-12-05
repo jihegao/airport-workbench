@@ -18,7 +18,7 @@ TOOLS_BY_ROLE: dict[AirportRole, tuple[str, ...]] = {
     "model_development": ("get_airport_model", "update_airport_model"),
     "experiment_analysis": (
         "get_airport_model", "get_airport_experiment", "configure_airport_experiment",
-        "run_airport_simulation", "list_airport_runs", "get_airport_results",
+        "run_airport_simulation", "list_airport_runs", "get_airport_results", "delete_airport_run",
     ),
 }
 
@@ -52,6 +52,11 @@ class ListRuns(StrictModel):
     tool: Literal["list_airport_runs"]
 
 
+class DeleteRun(StrictModel):
+    tool: Literal["delete_airport_run"]
+    run_id: str = Field(min_length=1, max_length=64)
+
+
 class ReadResults(StrictModel):
     tool: Literal["get_airport_results"]
     run_id: str | None = Field(default=None, min_length=1, max_length=64)
@@ -61,7 +66,7 @@ class ReadResults(StrictModel):
 
 
 ToolRequest = Annotated[
-    EditModel | ConfigureExperiment | ReadModel | ReadExperiment | RunSimulation | ListRuns | ReadResults,
+    EditModel | ConfigureExperiment | ReadModel | ReadExperiment | RunSimulation | ListRuns | ReadResults | DeleteRun,
     Field(discriminator="tool"),
 ]
 
@@ -120,7 +125,14 @@ class AirportTools:
     def list_runs(self) -> list[dict[str, Any]]:
         store, workspace_id = self.workspace.store, self.workspace.id
         runs = [*store.runs(workspace_id), *store.batches(workspace_id)]
-        return [_run_summary(run) for run in sorted(runs, key=lambda run: run.created_at, reverse=True)]
+        # Match the browser's millisecond timestamp and ID ordering for numbered history labels.
+        runs.sort(key=lambda run: (
+            run.created_at.replace(microsecond=run.created_at.microsecond // 1000 * 1000), run.id,
+        ))
+        return [
+            {**_run_summary(run), "label": f"实验 {index}"}
+            for index, run in reversed(list(enumerate(runs, start=1)))
+        ]
 
     def results(self, request: ReadResults, selected_run: str | None, selected_sample: int | None) -> dict[str, Any]:
         store, workspace_id = self.workspace.store, self.workspace.id
@@ -171,3 +183,7 @@ class AirportTools:
                 return await run_in_threadpool(self.list_runs)
             case ReadResults():
                 return await run_in_threadpool(self.results, request, selected_run, selected_sample)
+            case DeleteRun():
+                if not await self.workspace.delete_history(request.run_id):
+                    raise HTTPException(status_code=404, detail="当前工作区没有这条实验记录。")
+                return {"id": request.run_id, "deleted": True}

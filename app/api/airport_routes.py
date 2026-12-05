@@ -130,9 +130,7 @@ def get_airport_run(run_id: str, access: AuthorizedAirport) -> AirportRun:
 @router.delete("/history/{run_id}", status_code=204)
 async def delete_airport_history(run_id: str, access: AuthorizedAirport) -> Response:
     verified = require_airport_role(access, "experiment_analysis")
-    async with verified.lock:
-        deleted = await run_in_threadpool(verified.store.delete_history, verified.workspace_id, run_id)
-    if not deleted:
+    if not await verified.workspace.delete_history(run_id):
         raise HTTPException(status_code=404, detail="当前工作区没有这条推演记录。")
     return Response(status_code=204)
 

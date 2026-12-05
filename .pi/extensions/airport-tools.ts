@@ -7,7 +7,7 @@ const emptyTools = [
   ["get_airport_model", "读取当前已应用机场模型、版本和字段 Schema。"],
   ["get_airport_experiment", "读取当前保存的批量仿真实验设置。"],
   ["run_airport_simulation", "用已应用的机场模型和当前实验设置运行并保存批次。"],
-  ["list_airport_runs", "列出此工作区的推演历史及摘要。"],
+  ["list_airport_runs", "列出此工作区的实验历史、页面显示名称（label）和记录 ID。"],
 ] as const;
 
 export default function airportTools(pi: ExtensionAPI) {
@@ -67,6 +67,14 @@ export default function airportTools(pi: ExtensionAPI) {
       }),
     }),
     execute: (_callId, params, signal) => call("configure_airport_experiment", params, signal),
+  });
+
+  pi.registerTool({
+    name: "delete_airport_run",
+    label: "删除实验记录",
+    description: "仅当用户本轮明确要求删除某条实验记录时使用。使用实验历史中的记录 ID，不使用显示序号。会永久删除该条记录和样本回放。",
+    parameters: Type.Object({ run_id: Type.String({ minLength: 1, maxLength: 64 }) }),
+    execute: (_callId, params, signal) => call("delete_airport_run", params, signal),
   });
 
   pi.registerTool({

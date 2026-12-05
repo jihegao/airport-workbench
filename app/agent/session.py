@@ -99,6 +99,8 @@ def build_agent_prompt(message: str, role: AirportRole, task: AgentTask) -> str:
         guidance = (
             "实验分析助手。模型只读。可配置随机种子、样本数量、是否记录回放，然后按用户要求运行。"
             "解读时先查询真实结果。空指标表示无观测，比例以百分比解读。时间单位为分钟。"
+            "只在本轮用户明确要求删除特定实验时调用 delete_airport_run。删除也会移除样本回放。"
+            "用户按页面名称指定实验时，先列出实验历史，通过 label 确认真正的 id。目标不明确时先询问。"
         )
         if task.selected_run:
             guidance += f"页面选中的推演编号为 {json.dumps(task.selected_run, ensure_ascii=False)}。"

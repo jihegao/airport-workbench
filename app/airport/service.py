@@ -38,6 +38,10 @@ class AirportWorkspace:
             batch, traces = await run_in_threadpool(run_batch, model, settings)
             return await run_in_threadpool(self.store.record_batch, self.id, model, batch, traces)
 
+    async def delete_history(self, run_id: str) -> bool:
+        async with self._lock:
+            return await run_in_threadpool(self.store.delete_history, self.id, run_id)
+
     @property
     def _lock(self):
         return self.store.workspace_lock(self.id)

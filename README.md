@@ -1,6 +1,6 @@
 # 机场建模助手
 
-机场运行与保障工作台。建模视图包含运行逻辑、任务、飞机、保障系统和保障作业。保障作业可为飞行后检查、预防性维修、再次出动准备和飞行后保障配置工序。仿真视图支持批量推演、指标统计、按样本回放和逐条删除推演历史。模型、实验参数、推演历史和两个助手的对话保存在本地工作区。
+机场运行与保障工作台。建模视图包含运行逻辑、任务、飞机、保障系统和保障作业。保障作业可为飞行后检查、预防性维修、再次出动准备和飞行后保障配置工序。仿真视图支持批量推演、指标统计、按样本回放和逐条删除实验记录。模型、实验参数、实验历史和两个助手的对话保存在本地工作区。
 
 ## 本地运行
 
@@ -22,15 +22,15 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 | 助手 | 工具和权限 |
 | --- | --- |
 | 模型开发 | `get_airport_model` 读取参数、版本和 Schema。用户明确要求保存时，`update_airport_model` 编译检查并应用修改。属性面板的「助手填参」仍生成待确认草稿。 |
-| 实验分析 | `get_airport_model` 只读模型。`get_airport_experiment` 和 `configure_airport_experiment` 读取或保存随机种子、样本量与回放开关。`run_airport_simulation` 使用已应用模型和已保存设置运行批次。`list_airport_runs` 与 `get_airport_results` 为解读提供已保存指标和可分页查询的样本事件。 |
+| 实验分析 | `get_airport_model` 只读模型。`get_airport_experiment` 和 `configure_airport_experiment` 读取或保存随机种子、样本量与回放开关。`run_airport_simulation` 使用已应用模型和已保存设置运行批次。`list_airport_runs` 与 `get_airport_results` 为解读提供已保存指标和可分页查询的样本事件。明确指定实验时，`delete_airport_run` 删除该记录及其样本回放。 |
 
-例如，对模型开发助手说「把 PATROL 的飞行时长改为 5 分钟并应用」。对实验分析助手说「用种子 2026，运行 100 个样本并记录回放，解读可用度和出动架次率」。
+例如，对模型开发助手说「把 PATROL 的飞行时长改为 5 分钟并应用」。对实验分析助手说「用种子 2026，运行 100 个样本并记录回放，解读可用度和出动架次率」，或「删除实验 2」。
 
 Pi 进程按角色加载工具。后端把每次调用绑定到当前请求、角色和工作区，并在写入模型时检查版本。泳道拓扑和运行规则由编译器固定，参数范围和结果计算见 [建模与指标口径](docs/airport-batch-ir.md)。
 
 ## 代码入口
 
-- `app/airport/` 管理工作区、模型、实验设置和推演历史。
+- `app/airport/` 管理工作区、模型、实验设置和实验历史。
 - `app/simulation/` 编译和运行机场模型。
 - `app/agent/` 管理 Pi 会话和机场工具的后端权限。`.pi/extensions/airport-tools.ts` 注册工具。
 - `frontend/src/components/Airport*.jsx` 实现工作台和两种助手。

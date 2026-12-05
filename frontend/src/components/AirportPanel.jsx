@@ -267,6 +267,11 @@ const sections = [
   ["jobs", "保障作业"],
 ];
 
+function compareHistory(first, second) {
+  const elapsed = Date.parse(first.created_at) - Date.parse(second.created_at);
+  return elapsed || (first.id < second.id ? -1 : first.id > second.id ? 1 : 0);
+}
+
 async function openWorkspace() {
   const saved = localStorage.getItem(workspaceStorageKey);
   if (saved === null) {
@@ -283,7 +288,7 @@ async function openWorkspace() {
     api.listAirportRuns(tokens.experiment_analysis),
     api.listAirportBatches(tokens.experiment_analysis),
   ]);
-  const history = [...runs, ...batches].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  const history = [...runs, ...batches].sort(compareHistory);
   return { ...workspace, tokens, history };
 }
 
@@ -349,6 +354,7 @@ export default function AirportPanel({ activeView, navigation }) {
   const draftRevision = useRef(0);
   const latestModelRefresh = useRef(0);
   const latestToolBatch = useRef(null);
+  const pendingToolBatches = useRef(new Set());
   const inspectedTrigger = useRef(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
@@ -360,7 +366,7 @@ export default function AirportPanel({ activeView, navigation }) {
   const activeRun = history.find((entry) => entry.id === runId);
   const isBatch = Boolean(activeRun?.settings);
   const sampleMatches = sample?.runId === runId && sample.index === sampleIndex;
-  const result = activeRun?.result ?? (sampleMatches ? sample.result : null);
+  const result = activeRun?.result ?? (activeRun && sampleMatches ? sample.result : null);
   const snapshot = useMemo(() => result && airportSnapshot(activeRun.scenario, result, playbackTime, isBatch),
     [activeRun, result, playbackTime, isBatch]);
   const model = modelDraft ?? scenario;
@@ -383,6 +389,10 @@ export default function AirportPanel({ activeView, navigation }) {
     });
     return () => { current = false; };
   }, []);
+
+  useEffect(() => {
+    if (runId === null && history.length) selectRun(history.at(-1).id);
+  }, [runId, history]);
 
   useEffect(() => {
     if (!sampleIndex) return undefined;
@@ -488,20 +498,23 @@ export default function AirportPanel({ activeView, navigation }) {
     setError("");
     try {
       await api.deleteAirportHistory(tokens.experiment_analysis, id);
-      if (selectedRun.current === id) {
-        selectRun(history.findLast((entry) => entry.id !== id)?.id ?? null);
-      }
-      setHistory((previous) => previous.filter((entry) => entry.id !== id));
+      removeRun(id);
     } catch (failure) {
-      setError(`推演记录删除失败：${failure.message}`);
+      setError(`实验记录删除失败：${failure.message}`);
     } finally {
       setDeletingRun(null);
     }
   }
 
+  function removeRun(id) {
+    pendingToolBatches.current.delete(id);
+    if (selectedRun.current === id) selectRun(null);
+    setHistory((previous) => previous.filter((entry) => entry.id !== id));
+  }
+
   function addRun(run) {
     setHistory((previous) => previous.some((entry) => entry.id === run.id)
-      ? previous : [...previous, run].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)));
+      ? previous : [...previous, run].sort(compareHistory));
   }
 
   async function syncWorkspace(kind, data) {
@@ -522,11 +535,23 @@ export default function AirportPanel({ activeView, navigation }) {
           break;
         case "airport_batch_completed": {
           latestToolBatch.current = data.id;
-          const run = await api.getAirportBatch(tokens.experiment_analysis, data.id);
-          addRun(run);
-          if (latestToolBatch.current === run.id) selectRun(run.id);
+          pendingToolBatches.current.add(data.id);
+          try {
+            const run = await api.getAirportBatch(tokens.experiment_analysis, data.id);
+            if (pendingToolBatches.current.has(run.id)) {
+              addRun(run);
+              if (latestToolBatch.current === run.id) selectRun(run.id);
+            }
+          } catch (failure) {
+            if (pendingToolBatches.current.has(data.id)) throw failure;
+          } finally {
+            pendingToolBatches.current.delete(data.id);
+          }
           break;
         }
+        case "airport_run_deleted":
+          removeRun(data.id);
+          break;
       }
     } catch (failure) {
       setError(`助手操作已完成，工作区刷新失败：${failure.message}`);
@@ -693,12 +718,12 @@ function RunHistory({ history, selectedId, deletingId, onSelect, onDelete }) {
   return (
     <section className="airport-planning airport-run-history" aria-labelledby="airport-run-history-title">
       <div className="airport-planning-heading">
-        <h2 id="airport-run-history-title">推演历史</h2>
+        <h2 id="airport-run-history-title">实验历史</h2>
         <span>{history.length} 次运行</span>
       </div>
       {history.length ? <ol className="airport-object-list" reversed>
         {history.map((run, index) => {
-          const label = `推演 ${index + 1}`;
+          const label = `实验 ${index + 1}`;
           return <li key={run.id}>
             <button type="button" className="airport-object-button" aria-pressed={selectedId === run.id}
               onClick={() => onSelect(run.id)}>{label}</button>
@@ -711,7 +736,7 @@ function RunHistory({ history, selectedId, deletingId, onSelect, onDelete }) {
             </button>
           </li>;
         }).reverse()}
-      </ol> : <p className="airport-no-run">本工作区还没有推演记录。</p>}
+      </ol> : <p className="airport-no-run">本工作区还没有实验记录。</p>}
     </section>
   );
 }

@@ -187,6 +187,10 @@ async def call_airport_tool(
     if body.tool == "run_airport_simulation":
         task.selected_run, task.selected_sample = result["id"], None
         session.emit("airport_batch_completed", {"id": result["id"]}, task_id=task.task_id)
+    if body.tool == "delete_airport_run":
+        if task.selected_run == result["id"]:
+            task.selected_run, task.selected_sample = None, None
+        session.emit("airport_run_deleted", {"id": result["id"]}, task_id=task.task_id)
     return result
 
 

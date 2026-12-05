@@ -173,3 +173,39 @@ def test_selected_sample_is_visible_to_pi_and_tools_use_that_selection(setup):
     assert batch["id"] in analyst.pi.prompt_text and "样本序号为 2" in analyst.pi.prompt_text
     assert analyst.tool("get_airport_results")["sample"]["index"] == 2
     analyst.settle("完成")
+
+
+def test_pi_deletes_one_workspace_experiment_by_id_and_notifies_browser(setup):
+    http, manager, settings, tokens = setup
+    analyst = Assistant(http, manager, tokens["experiment_analysis"])
+    modeler = Assistant(http, manager, tokens["model_development"])
+    outsider = Assistant(http, manager, workspace(http)["tokens"]["experiment_analysis"])
+
+    older = http.post("/api/airport/batches", json={}, headers=analyst.headers).json()
+    recorded = http.post(
+        "/api/airport/batches", json={"record_replay": True}, headers=analyst.headers,
+    ).json()
+    run_id = recorded["id"]
+    replay = f"/api/airport/batches/{run_id}/samples/1"
+    assert http.get(replay, headers=analyst.headers).status_code == 200
+    assert analyst.message({"message": "删除实验 2", "airport_run_id": run_id, "airport_sample_index": 1}).status_code == 202
+    assert modeler.message({"message": "删除实验 2"}).status_code == 202
+    assert outsider.message({"message": "删除实验 2"}).status_code == 202
+
+    history = analyst.tool("list_airport_runs")
+    assert [(entry["label"], entry["id"]) for entry in history] == [
+        ("实验 2", run_id), ("实验 1", older["id"]),
+    ]
+    modeler.tool("delete_airport_run", status=403, run_id=run_id)
+    outsider.tool("delete_airport_run", status=404, run_id=run_id)
+    analyst.tool("delete_airport_run", status=422)
+    assert analyst.tool("delete_airport_run", run_id=run_id) == {"id": run_id, "deleted": True}
+    assert analyst.session.current_task().selected_run is None
+    assert analyst.session.current_task().selected_sample is None
+    assert [event["data"] for event in analyst.session.events if event["type"] == "airport_run_deleted"] == [{"id": run_id}]
+    analyst.tool("delete_airport_run", status=404, run_id=run_id)
+
+    with TestClient(create_app(settings=settings)) as reopened:
+        assert reopened.get(replay, headers=analyst.headers).status_code == 404
+        runs = reopened.get("/api/airport/batches", headers=analyst.headers).json()
+        assert [run["id"] for run in runs] == [older["id"]]
