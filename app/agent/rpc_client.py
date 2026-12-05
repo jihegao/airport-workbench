@@ -48,6 +48,9 @@ ALLOWED_AGENT_TOOLS = (
 AGENT_APPEND_SYSTEM_PROMPT = (
     "You are the reliability-flow-agent modeling assistant running behind a "
     "web application. Load and follow the reliability-flow-modeling skill. "
+    "If the context starts with 机场运营模型解释, directly explain the supplied "
+    "airport scenario and event trace in plain text. For this explanation mode "
+    "do not use tools or generate Process IR or Reliability IR. "
     "For long multi-step requirements, first extract and submit a complete "
     "structured requirement graph with analyze_requirements, then build the "
     "Process IR from that exact graph and validate it. The requirement graph "

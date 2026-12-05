@@ -16,6 +16,7 @@ import { nodeTypes, nodeSize } from "./flow/nodes";
 import { edgeTypes } from "./flow/edges";
 import * as nested from "./flow/nested";
 import AgentPanel from "./components/AgentPanel";
+import AirportPanel from "./components/AirportPanel";
 import Inspector from "./components/Inspector";
 import SimulationPanel from "./components/SimulationPanel";
 import ProjectPanel from "./components/ProjectPanel";
@@ -333,6 +334,14 @@ function IssuesBar({ issues, validationState }) {
 
 export default function App() {
   const { fitView } = useReactFlow();
+  const [airportOpen, setAirportOpen] = useState(() => window.location.hash === "#airport");
+  useEffect(() => {
+    function handleLocationChange() {
+      setAirportOpen(window.location.hash === "#airport");
+    }
+    window.addEventListener("hashchange", handleLocationChange);
+    return () => window.removeEventListener("hashchange", handleLocationChange);
+  }, []);
   const [spec, setSpec] = useState(null);
   const [processId, setProcessId] = useState(null);
   const [latestVersion, setLatestVersion] = useState(0);
@@ -2162,7 +2171,7 @@ export default function App() {
   ]);
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-view={airportOpen ? "airport" : "process"}>
       <header className="app-header">
         <div className="identity">
           <div className="logo" aria-hidden="true">
@@ -2173,7 +2182,11 @@ export default function App() {
             <span>通用流程建模与设备可靠性仿真 · Phase 4B</span>
           </div>
         </div>
-        <div className="header-meta">
+        <nav className="workbench-nav" aria-label="工作台视图">
+          <a href="#" aria-current={airportOpen ? undefined : "page"}>流程工作台</a>
+          <a href="#airport" aria-current={airportOpen ? "page" : undefined}>机场模型</a>
+        </nav>
+        <div className="header-meta" hidden={airportOpen}>
           <span className={`pill ${meta?.offline_capable ? "good" : ""}`}>
             离线仿真可用
           </span>
@@ -2184,7 +2197,9 @@ export default function App() {
         </div>
       </header>
 
-      <div className="workspace">
+      <AirportPanel hidden={!airportOpen} />
+
+      <div className="workspace" hidden={airportOpen}>
         <AgentPanel
           messages={messages}
           busy={agentBusy}

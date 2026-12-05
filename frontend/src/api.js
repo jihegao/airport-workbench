@@ -31,6 +31,7 @@ async function request(path, options = {}) {
       (detail && typeof detail === "object" && typeof detail.message === "string"
         ? detail.message
         : null) ||
+      (Array.isArray(detail) ? detail.map((issue) => issue.msg).filter(Boolean).join("；") : null) ||
       `请求失败 (${response.status})`;
     throw new ApiError(message, response.status, payload);
   }
@@ -40,6 +41,11 @@ async function request(path, options = {}) {
 export const api = {
   health: () => request("/health"),
   meta: () => request("/api/meta"),
+  getAirportScenario: () => request("/api/airport/scenario"),
+  simulateAirport: (scenario) => request("/api/airport/simulate", {
+    method: "POST",
+    body: JSON.stringify(scenario),
+  }),
   listProcesses: () => request("/api/processes"),
   getProcess: (processId, version = null) =>
     request(
@@ -125,6 +131,11 @@ export const api = {
     request(`/api/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {
       method: "POST",
       body: JSON.stringify({ message, context }),
+    }),
+  explainAirport: (sessionId, message, scenario, includeTrace) =>
+    request(`/api/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ message, airport: { scenario, include_trace: includeTrace } }),
     }),
   cancelAgentTask: (sessionId) =>
     request(`/api/agent/sessions/${encodeURIComponent(sessionId)}/cancel`, {

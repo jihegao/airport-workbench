@@ -1,0 +1,618 @@
+{
+  "time_unit": "minute",
+  "end": 14,
+  "tasks": {
+    "PATROL": "completed",
+    "TRANSPORT": "completed"
+  },
+  "aircraft": {
+    "AC-01": "available",
+    "AC-02": "available"
+  },
+  "active_crew_job": null,
+  "events": [
+    {
+      "seq": 0,
+      "time": 0.0,
+      "event_type": "task_arrived",
+      "entity_id": "PATROL",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "task_table",
+        "capability": "patrol"
+      }
+    },
+    {
+      "seq": 1,
+      "time": 0.0,
+      "event_type": "aircraft_assigned",
+      "entity_id": "PATROL",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "task_controller",
+        "aircraft_id": "AC-02",
+        "attempt": 1,
+        "waited": 0,
+        "healthy": true,
+        "capability": "patrol"
+      }
+    },
+    {
+      "seq": 2,
+      "time": 0.0,
+      "event_type": "support_plan_created",
+      "entity_id": "AC-02",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_controller",
+        "job_id": "job-1",
+        "job_kind": "support",
+        "crew_id": "GROUND-1",
+        "task_id": "PATROL",
+        "planned_start": 0,
+        "planned_end": 2,
+        "support_requirement": "patrol_preflight",
+        "base_minutes": 2,
+        "aircraft_preparation_minutes": 0,
+        "active_job_id": null
+      }
+    },
+    {
+      "seq": 3,
+      "time": 0.0,
+      "event_type": "crew_started",
+      "entity_id": "AC-02",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_system",
+        "job_id": "job-1",
+        "job_kind": "support",
+        "crew_id": "GROUND-1",
+        "task_id": "PATROL",
+        "planned_start": 0,
+        "planned_end": 2,
+        "waited": 0
+      }
+    },
+    {
+      "seq": 4,
+      "time": 0.0,
+      "event_type": "task_arrived",
+      "entity_id": "TRANSPORT",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "task_table",
+        "capability": "transport"
+      }
+    },
+    {
+      "seq": 5,
+      "time": 0.0,
+      "event_type": "aircraft_assigned",
+      "entity_id": "TRANSPORT",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "task_controller",
+        "aircraft_id": "AC-01",
+        "attempt": 1,
+        "waited": 0,
+        "healthy": true,
+        "capability": "transport"
+      }
+    },
+    {
+      "seq": 6,
+      "time": 0.0,
+      "event_type": "support_plan_created",
+      "entity_id": "AC-01",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_controller",
+        "job_id": "job-2",
+        "job_kind": "support",
+        "crew_id": "GROUND-1",
+        "task_id": "TRANSPORT",
+        "planned_start": 2,
+        "planned_end": 4,
+        "support_requirement": "transport_preflight",
+        "base_minutes": 2,
+        "aircraft_preparation_minutes": 0,
+        "active_job_id": "job-1"
+      }
+    },
+    {
+      "seq": 7,
+      "time": 0.0,
+      "event_type": "waiting_for_crew",
+      "entity_id": "AC-01",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_controller",
+        "job_id": "job-2",
+        "job_kind": "support",
+        "crew_id": "GROUND-1",
+        "task_id": "TRANSPORT",
+        "planned_start": 2,
+        "planned_end": 4
+      }
+    },
+    {
+      "seq": 8,
+      "time": 1.0,
+      "event_type": "fault_detected",
+      "entity_id": "AC-01",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "aircraft_fleet",
+        "task_id": "TRANSPORT"
+      }
+    },
+    {
+      "seq": 9,
+      "time": 1.0,
+      "event_type": "support_plan_cancelled",
+      "entity_id": "AC-01",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_controller",
+        "job_id": "job-2",
+        "job_kind": "support",
+        "crew_id": "GROUND-1",
+        "task_id": "TRANSPORT",
+        "planned_start": 2,
+        "planned_end": 4,
+        "reason": "preflight_fault"
+      }
+    },
+    {
+      "seq": 10,
+      "time": 1.0,
+      "event_type": "aircraft_unbound",
+      "entity_id": "TRANSPORT",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "task_controller",
+        "aircraft_id": "AC-01",
+        "reason": "preflight_fault"
+      }
+    },
+    {
+      "seq": 11,
+      "time": 1.0,
+      "event_type": "maintenance_planned",
+      "entity_id": "AC-01",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_controller",
+        "job_id": "job-3",
+        "job_kind": "maintenance",
+        "crew_id": "GROUND-1",
+        "task_id": null,
+        "planned_start": 2,
+        "planned_end": 7
+      }
+    },
+    {
+      "seq": 12,
+      "time": 1.0,
+      "event_type": "waiting_for_aircraft",
+      "entity_id": "TRANSPORT",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "task_controller",
+        "fleet": {
+          "AC-01": {
+            "healthy": false,
+            "state": "maintenance_pending"
+          },
+          "AC-02": {
+            "healthy": true,
+            "state": "reserved"
+          }
+        }
+      }
+    },
+    {
+      "seq": 13,
+      "time": 2.0,
+      "event_type": "support_completed",
+      "entity_id": "AC-02",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_system",
+        "job_id": "job-1",
+        "job_kind": "support",
+        "crew_id": "GROUND-1",
+        "task_id": "PATROL",
+        "planned_start": 0,
+        "planned_end": 2
+      }
+    },
+    {
+      "seq": 14,
+      "time": 2.0,
+      "event_type": "crew_released",
+      "entity_id": "AC-02",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_system",
+        "job_id": "job-1",
+        "job_kind": "support",
+        "crew_id": "GROUND-1",
+        "task_id": "PATROL",
+        "planned_start": 0,
+        "planned_end": 2
+      }
+    },
+    {
+      "seq": 15,
+      "time": 2.0,
+      "event_type": "task_dispatched",
+      "entity_id": "PATROL",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "task_controller",
+        "aircraft_id": "AC-02"
+      }
+    },
+    {
+      "seq": 16,
+      "time": 2.0,
+      "event_type": "crew_started",
+      "entity_id": "AC-01",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_system",
+        "job_id": "job-3",
+        "job_kind": "maintenance",
+        "crew_id": "GROUND-1",
+        "task_id": null,
+        "planned_start": 2,
+        "planned_end": 7,
+        "waited": 1
+      }
+    },
+    {
+      "seq": 17,
+      "time": 2.0,
+      "event_type": "repair_started",
+      "entity_id": "AC-01",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_system",
+        "job_id": "job-3",
+        "job_kind": "maintenance",
+        "crew_id": "GROUND-1",
+        "task_id": null,
+        "planned_start": 2,
+        "planned_end": 7
+      }
+    },
+    {
+      "seq": 18,
+      "time": 5.0,
+      "event_type": "task_completed",
+      "entity_id": "PATROL",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "task_table",
+        "aircraft_id": "AC-02"
+      }
+    },
+    {
+      "seq": 19,
+      "time": 5.0,
+      "event_type": "aircraft_unbound",
+      "entity_id": "PATROL",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "task_controller",
+        "aircraft_id": "AC-02",
+        "reason": "task_completed"
+      }
+    },
+    {
+      "seq": 20,
+      "time": 5.0,
+      "event_type": "aircraft_available",
+      "entity_id": "AC-02",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "aircraft_fleet",
+        "reason": "task_completed"
+      }
+    },
+    {
+      "seq": 21,
+      "time": 5.0,
+      "event_type": "aircraft_assigned",
+      "entity_id": "TRANSPORT",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "task_controller",
+        "aircraft_id": "AC-02",
+        "attempt": 2,
+        "waited": 4,
+        "healthy": true,
+        "capability": "transport"
+      }
+    },
+    {
+      "seq": 22,
+      "time": 5.0,
+      "event_type": "support_plan_created",
+      "entity_id": "AC-02",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_controller",
+        "job_id": "job-4",
+        "job_kind": "support",
+        "crew_id": "GROUND-1",
+        "task_id": "TRANSPORT",
+        "planned_start": 7,
+        "planned_end": 10,
+        "support_requirement": "transport_preflight",
+        "base_minutes": 2,
+        "aircraft_preparation_minutes": 1,
+        "active_job_id": "job-3"
+      }
+    },
+    {
+      "seq": 23,
+      "time": 5.0,
+      "event_type": "waiting_for_crew",
+      "entity_id": "AC-02",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_controller",
+        "job_id": "job-4",
+        "job_kind": "support",
+        "crew_id": "GROUND-1",
+        "task_id": "TRANSPORT",
+        "planned_start": 7,
+        "planned_end": 10
+      }
+    },
+    {
+      "seq": 24,
+      "time": 6.0,
+      "event_type": "repair_completed",
+      "entity_id": "AC-01",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_system",
+        "job_id": "job-3",
+        "job_kind": "maintenance",
+        "crew_id": "GROUND-1",
+        "task_id": null,
+        "planned_start": 2,
+        "planned_end": 7
+      }
+    },
+    {
+      "seq": 25,
+      "time": 6.0,
+      "event_type": "inspection_started",
+      "entity_id": "AC-01",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_system",
+        "job_id": "job-3",
+        "job_kind": "maintenance",
+        "crew_id": "GROUND-1",
+        "task_id": null,
+        "planned_start": 2,
+        "planned_end": 7
+      }
+    },
+    {
+      "seq": 26,
+      "time": 7.0,
+      "event_type": "inspection_passed",
+      "entity_id": "AC-01",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_system",
+        "job_id": "job-3",
+        "job_kind": "maintenance",
+        "crew_id": "GROUND-1",
+        "task_id": null,
+        "planned_start": 2,
+        "planned_end": 7
+      }
+    },
+    {
+      "seq": 27,
+      "time": 7.0,
+      "event_type": "aircraft_available",
+      "entity_id": "AC-01",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "aircraft_fleet",
+        "reason": "inspection_passed"
+      }
+    },
+    {
+      "seq": 28,
+      "time": 7.0,
+      "event_type": "crew_released",
+      "entity_id": "AC-01",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_system",
+        "job_id": "job-3",
+        "job_kind": "maintenance",
+        "crew_id": "GROUND-1",
+        "task_id": null,
+        "planned_start": 2,
+        "planned_end": 7
+      }
+    },
+    {
+      "seq": 29,
+      "time": 7.0,
+      "event_type": "crew_started",
+      "entity_id": "AC-02",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_system",
+        "job_id": "job-4",
+        "job_kind": "support",
+        "crew_id": "GROUND-1",
+        "task_id": "TRANSPORT",
+        "planned_start": 7,
+        "planned_end": 10,
+        "waited": 2
+      }
+    },
+    {
+      "seq": 30,
+      "time": 10.0,
+      "event_type": "support_completed",
+      "entity_id": "AC-02",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_system",
+        "job_id": "job-4",
+        "job_kind": "support",
+        "crew_id": "GROUND-1",
+        "task_id": "TRANSPORT",
+        "planned_start": 7,
+        "planned_end": 10
+      }
+    },
+    {
+      "seq": 31,
+      "time": 10.0,
+      "event_type": "crew_released",
+      "entity_id": "AC-02",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "support_system",
+        "job_id": "job-4",
+        "job_kind": "support",
+        "crew_id": "GROUND-1",
+        "task_id": "TRANSPORT",
+        "planned_start": 7,
+        "planned_end": 10
+      }
+    },
+    {
+      "seq": 32,
+      "time": 10.0,
+      "event_type": "task_dispatched",
+      "entity_id": "TRANSPORT",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "task_controller",
+        "aircraft_id": "AC-02"
+      }
+    },
+    {
+      "seq": 33,
+      "time": 12.0,
+      "event_type": "task_completed",
+      "entity_id": "TRANSPORT",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "task_table",
+        "aircraft_id": "AC-02"
+      }
+    },
+    {
+      "seq": 34,
+      "time": 12.0,
+      "event_type": "aircraft_unbound",
+      "entity_id": "TRANSPORT",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "task_controller",
+        "aircraft_id": "AC-02",
+        "reason": "task_completed"
+      }
+    },
+    {
+      "seq": 35,
+      "time": 12.0,
+      "event_type": "aircraft_available",
+      "entity_id": "AC-02",
+      "node_id": null,
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "aircraft_fleet",
+        "reason": "task_completed"
+      }
+    }
+  ]
+}

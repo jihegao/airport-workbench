@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import Field
+from starlette.concurrency import run_in_threadpool
 
 from app.agent.requirements import (
     RequirementAnalysis,
@@ -24,13 +25,21 @@ from app.agent.session import (
 from app.api.deps import get_agent_manager, get_experiment_store
 from app.domain.process_ir import StrictModel
 from app.experiments.store import ExperimentNotFound, ExperimentStore
+from app.simulation.airport import AirportScenario, run_airport
+from app.simulation.errors import SimulationRuntimeError
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
+
+
+class AirportExplanation(StrictModel):
+    scenario: AirportScenario
+    include_trace: bool = False
 
 
 class AgentMessageRequest(StrictModel):
     message: str = Field(min_length=1, max_length=100000)
     context: dict[str, Any] | None = None
+    airport: AirportExplanation | None = None
 
 
 class SimulationResultRequest(StrictModel):
@@ -157,9 +166,19 @@ async def send_agent_message(
     manager=Depends(get_agent_manager),
 ) -> dict[str, Any]:
     try:
-        task = await manager.send_message(
-            session_id, body.message, body.context
-        )
+        context = body.context
+        if body.airport is not None:
+            scenario = body.airport.scenario
+            result = await run_in_threadpool(run_airport, scenario) if body.airport.include_trace else None
+            context = {
+                "airport": {
+                    "scenario": scenario.model_dump(mode="json"),
+                    "result": result.model_dump(mode="json", exclude_none=True) if result else None,
+                },
+            }
+        task = await manager.send_message(session_id, body.message, context)
+    except SimulationRuntimeError as exc:
+        raise HTTPException(status_code=422, detail={"code": exc.code, "message": exc.message}) from exc
     except Exception as exc:
         raise _agent_error(exc) from exc
     return {

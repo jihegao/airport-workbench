@@ -1,0 +1,38 @@
+{
+  "end": 14,
+  "crew_id": "GROUND-1",
+  "aircraft": [
+    { "id": "AC-01", "preparation_minutes": { "transport": 0 } },
+    { "id": "AC-02", "preparation_minutes": { "patrol": 0, "transport": 1 } }
+  ],
+  "tasks": [
+    {
+      "id": "PATROL",
+      "arrival": 0,
+      "dispatch_window_end": 6,
+      "priority": 20,
+      "capability": "patrol",
+      "support_requirement": "patrol_preflight",
+      "flight_minutes": 3
+    },
+    {
+      "id": "TRANSPORT",
+      "arrival": 0,
+      "dispatch_window_end": 13,
+      "priority": 10,
+      "capability": "transport",
+      "support_requirement": "transport_preflight",
+      "flight_minutes": 2
+    }
+  ],
+  "support_minutes": {
+    "patrol_preflight": 2,
+    "transport_preflight": 2
+  },
+  "fault": {
+    "time": 1,
+    "aircraft_id": "AC-01",
+    "repair_minutes": 4,
+    "inspection_minutes": 1
+  }
+}

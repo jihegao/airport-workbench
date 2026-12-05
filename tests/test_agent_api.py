@@ -31,6 +31,7 @@ class ApiFakeClient:
         return None
 
     async def prompt(self, message: str):
+        self.prompt_text = message
         asyncio.create_task(self._emit())
         return {"success": True, "data": {"disposition": "started"}}
 
@@ -143,6 +144,34 @@ def test_agent_api_session_lifecycle_and_sse(tmp_path) -> None:
         assert deleted.status_code == 200
         missing = client.get(f"/api/agent/sessions/{session_id}")
         assert missing.status_code == 404
+
+
+def test_pi_airport_explanation_uses_the_edited_scenario_and_trace(tmp_path) -> None:
+    manager = AgentSessionManager(
+        replace(get_settings(), agent_session_dir=tmp_path / "agent_sessions"),
+        client_factory=ApiFakeClient,
+    )
+    with TestClient(_app(tmp_path, manager)) as client:
+        scenario = client.get("/api/airport/scenario").json()
+        scenario["fault"]["repair_minutes"] = 5
+        session_id = client.post("/api/agent/sessions").json()["session_id"]
+        response = client.post(
+            f"/api/agent/sessions/{session_id}/messages",
+            json={
+                "message": "解释维修时间变长后的影响",
+                "airport": {"scenario": scenario, "include_trace": True},
+            },
+        )
+        assert response.status_code == 202, response.text
+        prompt = manager.sessions[session_id].client.prompt_text
+        assert prompt.startswith("[机场运营模型解释]")
+        assert prompt.endswith("解释维修时间变长后的影响")
+        airport = json.loads(next(line for line in prompt.splitlines() if line.startswith("{")))
+        assert airport["scenario"] == scenario
+        inspection, = [
+            event for event in airport["result"]["events"] if event["event_type"] == "inspection_passed"
+        ]
+        assert inspection["time"] == 8
 
 
 def test_simulation_result_endpoint_publishes_real_stored_experiment(tmp_path) -> None:

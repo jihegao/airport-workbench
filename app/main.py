@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.agent.session import AgentSessionManager
 from app.api.agent_routes import router as agent_router
+from app.api.airport_routes import router as airport_router
 from app.api.evaluation_routes import router as evaluation_router
 from app.api.experiment_routes import router as experiment_router
 from app.api.process_routes import router as process_router
@@ -69,6 +70,7 @@ def create_app(
     app.include_router(experiment_router)
     app.include_router(schema_router)
     app.include_router(agent_router)
+    app.include_router(airport_router)
 
     @app.get("/health")
     def health() -> dict:

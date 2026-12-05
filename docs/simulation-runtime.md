@@ -54,12 +54,14 @@ Runtime 只消费已经验证并保存的 `ProcessDocument` 和与其精确绑�
 
 ## 3. 事件推进
 
-- 使用 `heapq` 事件队列，键为 `(time, scheduling_order, kind, entity_id, node_id, token)`。
+- 使用共享的 `EventQueue`，按 `(time, scheduling_order)` 排序。流程事件的载荷包含 `kind`、`entity_id`、`node_id`、`token`。
 - 同一时刻事件按调度顺序稳定处理，不使用集合遍历决定结果。
 - 设备创建后按实体 ID 顺序在 `simulation_start` 调度 start 事件。
 - task 节点进入后调度完成事件；start、decision、end 在同一时刻立即完成。
 - 多设备共享一个事件队列，但状态、历史、计数器和 RNG 全部独立。
 - 当队列头时间超过 `simulation_end` 时停止主循环，并处理当前 task 的部分暴露。
+
+[机场运营验收场景](../verification/airport-operations/README.md)使用同一事件队列、上限和事件记录结构。任务到达、飞机锁定与共享班组排程在机场场景层处理。
 
 ## 4. 节点执行语义
 

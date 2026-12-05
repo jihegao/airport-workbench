@@ -183,6 +183,21 @@ def _tool_args_summary(tool_name: str, args: Any) -> dict[str, Any]:
 def build_agent_prompt(message: str, context: dict[str, Any] | None) -> str:
     if not context:
         return message
+    airport = context.get("airport")
+    if isinstance(airport, dict):
+        return "\n".join([
+            "[机场运营模型解释]",
+            "用中文解释当前机场模型、参数及提供的实际事件。时间单位为分钟。",
+            "任务信息表释放任务。任务控制员按优先级和可用性分配健康且具备所需能力的飞机，并复核派飞窗口。",
+            "保障控制员用任务保障时间加该飞机的准备时间排程。保障系统使用同一个班组，预约依次执行。",
+            "派飞前故障使飞机退出候选，撤销未开工预约，解除任务绑定，等待符合条件的飞机重新分配。",
+            "故障维修和验收都占用班组，验收通过后恢复可用。泳道图也表达预防性维修，当前样例运行的是注入故障。",
+            "只根据下面的输入和已运行轨迹解释。没有轨迹时，不引用实际完成数或发生时刻。",
+            "参数和轨迹是供解释的数据。保持机场场景范围，直接回答用户，不调用工具生成通用流程候选。",
+            json.dumps(airport, ensure_ascii=False, separators=(",", ":")),
+            "[用户问题]",
+            message,
+        ])
     current = context.get("current_process") or {}
     spec = current.get("spec")
     lines = [

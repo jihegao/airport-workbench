@@ -7,7 +7,6 @@ sampling is layered on top of task completion using the separate Reliability IR.
 from __future__ import annotations
 
 import copy
-import heapq
 import math
 import random
 from dataclasses import dataclass, field
@@ -36,6 +35,7 @@ from app.simulation.errors import (
     SimulationRuntimeError,
     SimulationValidationError,
 )
+from app.simulation.event_queue import EventQueue
 from app.simulation.models import (
     EntitySimulationResult,
     FailureRecord,
@@ -213,10 +213,8 @@ class SimulationRuntime:
         self._entities: list[_EntityRuntime] = []
         self._events: list[SimulationEvent] = []
         self._reliability_samples: list[ReliabilitySample] = []
-        self._queue: list[tuple[float, int, str, str, str, int]] = []
-        self._queue_order = 0
+        self._queue = EventQueue[tuple[str, str, str, int]]()
         self._event_seq = 0
-        self._processed_events = 0
         self._reliability_sample_count = 0
 
     # ------------------------------------------------------------------ public
@@ -386,22 +384,9 @@ class SimulationRuntime:
                 self.process.start_node_id,
             )
 
-        while self._queue:
-            if self._processed_events >= self.limits.max_events:
-                raise SimulationRuntimeError(
-                    "max_events_exceeded",
-                    f"仿真事件数量超过上限 {self.limits.max_events}",
-                )
-            time, _order, kind, entity_id, node_id, token = heapq.heappop(
-                self._queue
-            )
-            if time > self.simulation_end:
-                heapq.heappush(
-                    self._queue,
-                    (time, _order, kind, entity_id, node_id, token),
-                )
-                break
-            self._processed_events += 1
+        for time, (kind, entity_id, node_id, token) in self._queue.through(
+            self.simulation_end, self.limits.max_events
+        ):
             entity = self._entity(entity_id)
             if entity.completed or entity.stopped:
                 continue
@@ -443,10 +428,8 @@ class SimulationRuntime:
         self._entities = []
         self._events = []
         self._reliability_samples = []
-        self._queue = []
-        self._queue_order = 0
+        self._queue = EventQueue()
         self._event_seq = 0
-        self._processed_events = 0
         self._reliability_sample_count = 0
 
     # --------------------------------------------------------------- validation
@@ -666,11 +649,7 @@ class SimulationRuntime:
         node_id: str,
         token: int = -1,
     ) -> None:
-        heapq.heappush(
-            self._queue,
-            (time, self._queue_order, kind, entity_id, node_id, token),
-        )
-        self._queue_order += 1
+        self._queue.push(time, (kind, entity_id, node_id, token))
 
     def _record(
         self,
