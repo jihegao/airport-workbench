@@ -1,0 +1,25 @@
+{
+  "title": "机场建模助手 · 项目历史",
+  "page_path": "docs/project-archive/index.html",
+  "source_url": "https://github.com/jihegao/airport-workbench",
+  "categories": [
+    {
+      "id": "domain",
+      "label": "领域与产品说明",
+      "rationale": "需求、设计和阶段记录说明项目要解决的问题、业务边界及演进决策。",
+      "paths": ["README.md", "docs/"]
+    },
+    {
+      "id": "runtime",
+      "label": "应用与仿真运行时",
+      "rationale": "后端、前端和工具集成实现用户工作台、模型操作及仿真执行。",
+      "paths": ["app/", "frontend/", ".pi/", "web/"]
+    },
+    {
+      "id": "verification",
+      "label": "验证与运行配置",
+      "rationale": "测试、自动化流程和环境配置记录如何验证及运行项目。",
+      "paths": ["tests/", ".github/", "requirements.txt", "pyproject.toml", ".env.example"]
+    }
+  ]
+}

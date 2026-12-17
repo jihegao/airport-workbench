@@ -1,0 +1,765 @@
+{
+  "history": [
+    {
+      "from": null,
+      "to": "20a3d90def44f44dc7232d3db7113f3ec86f2a9b",
+      "notes": [],
+      "commits": [
+        {
+          "commit": "20a3d90def44f44dc7232d3db7113f3ec86f2a9b",
+          "title": "Fix Pi RPC session IDs rejected at startup"
+        },
+        {
+          "commit": "f71dca5ba820a470a5f8721595fc5c2e9e5dd2fd",
+          "title": "Add assistant conversation switching and archiving"
+        },
+        {
+          "commit": "ba9daa1010e01a97420ed3b1d18b1d54d45b2569",
+          "title": "Rename experiment history and enable assistant cleanup"
+        },
+        {
+          "commit": "17244eef09684abaac693017d6484af1c5438b39",
+          "title": "Refactor the airport workbench and schedule postflight work orders"
+        },
+        {
+          "commit": "cd26e10405ef0a44cc46fdd992fc9a2cfce48d3d",
+          "title": "Build the airport modeling workspace with scoped assistant roles"
+        },
+        {
+          "commit": "a10557cfb48300161e4d7ff2b6d517f9ad78d8a9",
+          "title": "Use independent local ports for the airport fork"
+        },
+        {
+          "commit": "28b24d0d9145cd7b8bd4b269b23a847c7c90ddaa",
+          "title": "Add the airport operations workbench"
+        },
+        {
+          "commit": "328f54010921a2b420abc8eac8dda684201794e6",
+          "title": "Merge pull request #14 from zzhznbznbznb/feat/issue-13-frontend-ui-optimization"
+        },
+        {
+          "commit": "2476abaa294748c8b0e8428dc74bf8bfdf3f8713",
+          "title": "Merge pull request #12 from zzhznbznbznb/feat/issue-11-stage-duration-exposure"
+        },
+        {
+          "commit": "b8e22c6d7b145bd938085fd6c66b600ba609e474",
+          "title": "Merge pull request #6 from zzhznbznbznb/feature/natural-language-input-template"
+        },
+        {
+          "commit": "fb92d09adfe527a99251d814991e3a9773a719fa",
+          "title": "Merge pull request #5 from zzhznbznbznb/fix/issue-4-repair-started"
+        },
+        {
+          "commit": "6a33ffc5699908ab4741e8fd547b71ff15b945c5",
+          "title": "Merge pull request #3 from zzhznbznbznb/feature/issue-1-time-driven-reliability"
+        }
+      ],
+      "changes": []
+    }
+  ],
+  "aliases": {},
+  "revision": "20a3d90def44f44dc7232d3db7113f3ec86f2a9b",
+  "entries": [
+    {
+      "path": ".env.example",
+      "category": "verification"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "category": "verification"
+    },
+    {
+      "path": ".pi/extensions/airport-tools.ts",
+      "category": "runtime"
+    },
+    {
+      "path": "README.md",
+      "category": "domain"
+    },
+    {
+      "path": "app/__init__.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/agent/__init__.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/agent/airport_tools.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/agent/rpc_client.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/agent/session.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/airport/service.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/airport/store.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/api/__init__.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/api/agent_routes.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/api/airport_routes.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/api/deps.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/config.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/main.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/model.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/simulation/__init__.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/simulation/airport.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/simulation/airport_batch.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/simulation/errors.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/simulation/event_queue.py",
+      "category": "runtime"
+    },
+    {
+      "path": "app/simulation/models.py",
+      "category": "runtime"
+    },
+    {
+      "path": "docs/01-项目需求说明书.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/02-系统总体架构.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/03-功能需求.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/04-验证案例.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/airport-batch-ir.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/architecture.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/fault-lifecycle-technical-design.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/phase-1-report.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/phase-2-report.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/phase-3-report.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/phase-3-review.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/process-ir.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/project-goal-gap-assessment.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/reference/4cb48c525b13da957dfac5fa09626f7e.png",
+      "category": "domain"
+    },
+    {
+      "path": "docs/reference/d8c8228abf78592c9959d8571f2a0212.png",
+      "category": "domain"
+    },
+    {
+      "path": "docs/reference/equipment_support_nested_reference.jpg",
+      "category": "domain"
+    },
+    {
+      "path": "docs/reliability-ir.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/requirements-analysis/generate_diagrams.py",
+      "category": "domain"
+    },
+    {
+      "path": "docs/requirements-analysis/requirements-analysis.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/requirements-analysis/use-case-diagram.png",
+      "category": "domain"
+    },
+    {
+      "path": "docs/requirements-analysis/use-case-diagram.puml",
+      "category": "domain"
+    },
+    {
+      "path": "docs/requirements-analysis/use-case-diagram.svg",
+      "category": "domain"
+    },
+    {
+      "path": "docs/requirements-analysis/user-story-map.drawio",
+      "category": "domain"
+    },
+    {
+      "path": "docs/requirements-analysis/user-story-map.png",
+      "category": "domain"
+    },
+    {
+      "path": "docs/requirements-analysis/user-story-map.svg",
+      "category": "domain"
+    },
+    {
+      "path": "docs/simulation-runtime.md",
+      "category": "domain"
+    },
+    {
+      "path": "docs/unified-argumentation-architecture.md",
+      "category": "domain"
+    },
+    {
+      "path": "frontend/index.html",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/package-lock.json",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/package.json",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/public/favicon.svg",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/src/App.jsx",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/src/api.js",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/src/components/AirportAgent.jsx",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/src/components/AirportPanel.jsx",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/src/components/AirportPlanning.jsx",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/src/components/AirportProperties.jsx",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/src/components/AirportReplay.jsx",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/src/components/ChatMarkdown.jsx",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/src/components/airport.css",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/src/main.jsx",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/src/styles.css",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/tests/api.test.mjs",
+      "category": "runtime"
+    },
+    {
+      "path": "frontend/vite.config.js",
+      "category": "runtime"
+    },
+    {
+      "path": "pyproject.toml",
+      "category": "verification"
+    },
+    {
+      "path": "requirements.txt",
+      "category": "verification"
+    },
+    {
+      "path": "tests/test_agent_api.py",
+      "category": "verification"
+    },
+    {
+      "path": "tests/test_agent_rpc.py",
+      "category": "verification"
+    },
+    {
+      "path": "tests/test_airport_api.py",
+      "category": "verification"
+    },
+    {
+      "path": "tests/test_airport_batch.py",
+      "category": "verification"
+    },
+    {
+      "path": "tests/test_airport_operations.py",
+      "category": "verification"
+    },
+    {
+      "path": "tests/test_api.py",
+      "category": "verification"
+    },
+    {
+      "path": "tests/test_config.py",
+      "category": "verification"
+    },
+    {
+      "path": "tests/test_health.py",
+      "category": "verification"
+    },
+    {
+      "path": "web/assets/abnfDiagram-XWFEHMT6-C8nOOPEB.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/architecture-WOLXFQ4H-D5_0pt7B.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/architectureDiagram-CSQXQB3N-CMqbIc6o.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/blockDiagram-BEDRHYPZ-BgCKnwAB.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/bpmnIcons-APHXDYXF-C0jbCElo.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/c4Diagram-M2UUVUY5-Bb8Ttq1g.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-2Q5K7J3B-C1jixKkw.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-3BJB4PZV-8aCtXT6l.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-3GCGMST5-DuvMQb--.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-5VM5RSS4-ZNzvKenW.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-7U7NFRK5-Br8MwdHw.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-CNRTWJTD-BDwp8Dpz.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-D5HYT7QG-DMODbeaA.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-DUW6YSOI-Dgx8z5s3.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-DZSZGQHW-C3n45B4E.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-EBZ3SEQC-HPImmEec.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-F3AE6A5H-B96BfGrG.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-GZTWQ64R-lHdcfkwr.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-J5ZVWO5B-oDCd-gWO.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-JWPE2WC7-DVXcaiue.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-KTR4FSNJ-DSr3q0Xy.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-MDAHDJXZ-DSOZhedU.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-MPYPSXSE-C-nkPh0I.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-ND7LMLKX-CPQhquD0.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-NGNAAXSQ-DI_UYJZ4.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-OWCVCYLK-C78s0t_t.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-QDWOWVBQ-BWS_gP7i.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-T47YP6PS-BkK96zx6.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-VN5WK6U6-CUKSUcHq.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-XXDRQBXY-BDvyRm7r.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/chunk-Y2CYZVJY-DsF7k-Jl.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/classDiagram-v2-IZLYA2OM-vgNCdP0w.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/cose-bilkent-JH36ORCC-CffCzDP5.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/cynefin-EF2NZ3EQ-Db7tsrMI.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/cynefinDiagram-NJNITYFG-DiD7Qp7j.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/cytoscape.esm-nTrd5EVq.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/d3-scale-CElPUUud.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/d3-selection-CjoVoULo.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/dagre-KIHZ2IZ3-DFHpuxgY.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/diagram-7YQZDPLS-xEn1hWnh.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/diagram-QBROCOUO-BSTnOaV-.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/diagram-RJJCUUZO-Bxf98pPg.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/diagram-WERXNKYE-CkMzt7ch.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/diagram-YHHI257C-BWtT0j3q.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/diagram-YR4HJLHV-BXLmWRSb.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/dist-Do1bMuf1.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/ebnfDiagram-N527522P-BC19Imor.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/elk-O5DQBFGD-1sXX7cBm.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/erDiagram-GT5GOJPG-DyycxbBn.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/eventmodeling-K75KTNOO-CCqCx7G2.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/flowDiagram-JAYNFW54-BvC1viAG.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/ganttDiagram-3PRQTZWP-DSyk9ie9.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/gitGraph-VSP46ZUC-mOBkIZkP.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/gitGraphDiagram-VXDFKS5L-CIqiybBY.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/graphlib-DS17s2tU.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/grid-E2QIVN74-D7sCzcQT.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/index-9mkMIeoH.css",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/index-DrOCHFpi.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/info-OHQRW6UA-CPjyqWZY.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/infoDiagram-ATMJ4U3S-DJcJWGe6.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/ishikawaDiagram-S3EKX5GW-C3q_lZ7n.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/journeyDiagram-POQNLL5X-DNyMKeTx.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/kanban-definition-BH5XI6FM-BYiAkut8.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/katex-MEuSR36T.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/mermaid-parser.core-Da9Y5tW7.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/mermaid.core-DUxhpgB3.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/mindmap-definition-WVAN44T4-BtgNOHAM.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/packet-JDAUHWVQ-B6cSp22w.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/pegDiagram-D4NLKWP3-BGv-0IDH.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/pie-XZMESJXO-BgX2nzUG.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/pieDiagram-36ENHN4W-CY18tnBP.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/quadrantDiagram-ZQUDMS73-DjVHYAvt.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/radar-ABXABTNO-MFItp0R5.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/railroad-I3PHUGI6-DzKu-Hby.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/railroad-abnf-LNEFI6M7-D_EZR9Pn.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/railroad-ebnf-DWYD2UWJ-DNhp8XNd.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/railroad-peg-JR7BVNR7-lli-finO.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/railroadDiagram-JIZHGYPL-jS6CYoC8.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/render-VIF2ZAQL-oxi_2H4G.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/requirementDiagram-AXW2TVFA-C_IJQ4Nh.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/rough.esm-Dy-Kn_BL.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/sankeyDiagram-FBCJTAIF-DPQXmeBC.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/sequenceDiagram-3LA2ROMG-BmOhAL4N.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/sizeCapture-2Q2CQKSF-DSY_W0YL.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/stateDiagram-v2-XZFR63ZJ-DEKvrbdv.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/swimlanes-YQL5WMAO-B0kYlAEb.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/swimlanesDiagram-BA3ZWDFA-C5tdm4bE.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/timeline-definition-7Z437IG3-BODZoJ9d.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/treeView-D4JQ5SDB-DFtLBSOC.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/treemap-SAJKECNS-DpiCCFLz.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/usecaseDiagram-RDK6N6HP-BsGuMgJQ.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/vennDiagram-SHRQU5PJ-D9Sk0kpZ.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/wardley-7MLQ67FV-CZrBESo5.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/wardleyDiagram-F3OXNVQS-D6wABNhl.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/assets/xychartDiagram-GDYJKCDI-p6WkT_V5.js",
+      "category": "runtime"
+    },
+    {
+      "path": "web/favicon.svg",
+      "category": "runtime"
+    },
+    {
+      "path": "web/index.html",
+      "category": "runtime"
+    }
+  ],
+  "unresolved_reviews": []
+}
