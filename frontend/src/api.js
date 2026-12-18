@@ -71,6 +71,11 @@ export const api = {
     headers: authorize(token),
     body: JSON.stringify(model),
   }),
+  previewAirportStage: (token, workflow, edit) => request("/api/airport/model/stages/preview", {
+    method: "POST",
+    headers: authorize(token),
+    body: JSON.stringify({ workflow, stage_edits: [edit] }),
+  }),
   createAgentSession: (token, conversationId) => request(`/api/agent/sessions?conversation_id=${encodeURIComponent(conversationId)}`, {
     method: "POST", headers: authorize(token),
   }),
@@ -85,13 +90,13 @@ export const api = {
   archiveAirportConversation: (token, id) => request(`/api/agent/airport-conversations/${encodeURIComponent(id)}/archive`, {
     method: "POST", headers: authorize(token),
   }),
-  sendAirportMessage: (sessionId, token, message, runId, displayMessage, sampleIndex) =>
+  sendAirportMessage: (sessionId, token, message, runId, displayMessage, sampleIndex, phasesOnTop) =>
     request(`/api/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {
       method: "POST",
       headers: authorize(token),
       body: JSON.stringify({
         message, airport_run_id: runId ?? undefined, airport_display_message: displayMessage,
-        airport_sample_index: sampleIndex ?? undefined,
+        airport_sample_index: sampleIndex ?? undefined, airport_phases_on_top: phasesOnTop,
       }),
     }),
   agentEventsUrl: (sessionId, afterEvent) =>

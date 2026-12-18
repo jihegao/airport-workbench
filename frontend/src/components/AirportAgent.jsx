@@ -8,7 +8,7 @@ const assistantProfiles = {
     title: "模型开发助手",
     action: "解释模型",
     prompt: "请检查机场运行模型，解释泳道协作与参数关系，并给出可由建模人员确认的模型修改建议。",
-    placeholder: "例如，把 05 中起飞线值班员的职责改为按机号汇总准备状态并应用",
+    placeholder: "例如，在 05 和 06 之间新增小阶段「单机复核」，由专业师负责并应用",
   },
   experiment_analysis: {
     title: "实验分析助手",
@@ -46,7 +46,7 @@ function ConversationList({ id, sessions, current, disabled, onSelect, onNew, on
   );
 }
 
-export default function AirportAgent({ role, token, runId, sampleIndex, hasReplay, onWorkspaceChange, ref }) {
+export default function AirportAgent({ role, token, runId, sampleIndex, hasReplay, phasesOnTop, onWorkspaceChange, ref }) {
   const profile = assistantProfiles[role];
   const prompt = role === "experiment_analysis" && !hasReplay
     ? "请结合当前推演的结果指标和实验设置分析结果，说明使用可用度、出动表现和保障资源占用。"
@@ -239,7 +239,7 @@ export default function AirportAgent({ role, token, runId, sampleIndex, hasRepla
     setNotice("");
 
     function send(id) {
-      return api.sendAirportMessage(id, token, message, runId, pending?.displayMessage, sampleIndex);
+      return api.sendAirportMessage(id, token, message, runId, pending?.displayMessage, sampleIndex, phasesOnTop);
     }
 
     try {

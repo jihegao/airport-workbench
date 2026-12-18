@@ -1,5 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { NumberField, SelectField } from "./AirportProperties";
+import { stageEdges, stageGroups } from "./workflowStages";
 import "./airportWorkflow.css";
 
 const actionNames = {
@@ -21,10 +22,10 @@ function condition(edge) {
 export function WorkflowFields({ flow, id, params, edit }) {
   const node = flow.nodes.find((item) => item.id === id);
   const roles = new Map(flow.roles.map((role) => [role.id, role.name]));
-  const nodes = new Map(flow.nodes.map((item) => [item.id, item.name]));
+  const nodes = new Map(flow.nodes.flatMap((item) => [item, ...item.operations]).map((item) => [item.id, item.name]));
+  const owned = new Set([id, ...node.operations.map((op) => op.id)]);
   return <>
     <strong>{id} · {actionNames[node.op]}</strong>
-    <label className="airport-field">节点名称<input value={params.name} onChange={(e) => edit({ name: e.target.value })} /></label>
     <label className="airport-field">执行说明<textarea rows="2" value={params.detail} onChange={(e) => edit({ detail: e.target.value })} /></label>
     {["step", "support", "repair"].includes(node.op) &&
       <NumberField label={node.op === "step" ? "等待时间（分，不占班组）" : "追加班组用时（分）"}
@@ -42,8 +43,8 @@ export function WorkflowFields({ flow, id, params, edit }) {
       {roles.get(key)}<p>{action}</p>
     </div>)}
     <strong>交接与条件</strong>
-    {flow.edges.filter((edge) => edge.source === id || edge.target === id).map((edge) => (
-      <div key={edge.id}>{edge.source === id ? "交给" : "来自"} {nodes.get(edge.source === id ? edge.target : edge.source)}
+    {flow.edges.filter((edge) => owned.has(edge.source) || owned.has(edge.target)).map((edge) => (
+      <div key={edge.id}>{nodes.get(edge.source)} → {nodes.get(edge.target)}
         <p>{[edge.label, condition(edge), edge.port === "info" && "仅汇总记录"].filter(Boolean).join(" · ")}</p>
       </div>
     ))}
@@ -75,20 +76,22 @@ function edgeTracks(edges, nodes) {
 
 const strokes = { main: "#8297aa", alert: "#b25b1a", info: "#8192a4", active: "#2455e5", used: "#08786c" };
 
-function Connections({ board, edges, routes, selected, visited, roleNodes }) {
+function Connections({ board, edges, routes, selected, visited, roleNodes, phasesOnTop }) {
   const prefix = useId().replaceAll(":", "");
+  const rail = useRef(null);
   const [boxes, setBoxes] = useState(new Map());
   useEffect(() => {
     const table = board.current;
     const cells = [...table.querySelectorAll("[data-node]")];
     function measure() {
-      const top = table.getBoundingClientRect().top;
-      const left = table.parentElement.getBoundingClientRect().left;
+      // The rail shares the frozen axis with the step headers, so scrolling
+      // moves both endpoints and the SVG together without a scroll handler.
+      const { top, left } = rail.current.getBoundingClientRect();
       table.parentElement.style.setProperty("--header", `${table.tHead.offsetHeight}px`);
       setBoxes(new Map(cells.map((cell) => {
         const box = cell.querySelector(".flow-index").getBoundingClientRect();
         return [cell.dataset.node, {
-          left: box.left - left, x: box.left - left + box.width / 2,
+          left: box.left - left, right: box.right - left, x: box.left - left + box.width / 2,
           top: box.top - top, bottom: box.bottom - top, y: box.top - top + box.height / 2,
         }];
       })));
@@ -98,8 +101,8 @@ function Connections({ board, edges, routes, selected, visited, roleNodes }) {
     cells.forEach((cell) => observer.observe(cell));
     measure();
     return () => observer.disconnect();
-  }, [board, edges, routes.length]);
-  return <div className="flow-rail" aria-hidden="true">
+  }, [board, edges, routes.length, phasesOnTop]);
+  return <div ref={rail} className="flow-rail" aria-hidden="true">
     <svg className="flow-connections">
       <defs>{Object.entries(strokes).map(([kind, color]) => (
         <marker key={kind} id={prefix + kind} markerWidth="5" markerHeight="5" refX="5" refY="2.5" orient="auto">
@@ -110,9 +113,15 @@ function Connections({ board, edges, routes, selected, visited, roleNodes }) {
         const a = boxes.get(edge.source);
         const b = boxes.get(edge.target);
         if (!a || !b) return null;
-        const x = a.left - 5 - routes[i] * 6;
-        const path = !routes[i] ? `M${a.x} ${a.bottom}V${b.top}`
-          : `M${a.left} ${a.y - 5}H${x}V${b.y + 5}H${b.left}`;
+        const offset = 5 + routes[i] * 6;
+        let path;
+        if (phasesOnTop) {
+          path = !routes[i] ? `M${a.right} ${a.y}H${b.left}`
+            : `M${a.x - 5} ${a.top}V${a.top - offset}H${b.x + 5}V${b.top}`;
+        } else {
+          path = !routes[i] ? `M${a.x} ${a.bottom}V${b.top}`
+            : `M${a.left} ${a.y - 5}H${a.left - offset}V${b.y + 5}H${b.left}`;
+        }
         const active = [edge.source, edge.target].some((id) => selected === id || roleNodes?.has(id));
         const info = edge.port === "info";
         const kind = active ? "active" : visited?.has(edge.id) ? "used" : info ? "info" :
@@ -132,6 +141,7 @@ function Step({ node, edges, visits, hit, selected, onSelect }) {
     <span className="flow-index">{node.id}</span>
     <span className="flow-step-text">
       <strong>{node.name}</strong>
+      {!!node.operations?.length && <span className="flow-owned">含 {node.operations.length} 项承接动作</span>}
       <span className="flow-handoffs">
         {edges.map((edge) => <span key={edge.id} data-port={edge.port}
           title={[edge.label, condition(edge)].filter(Boolean).join(" · ")}>
@@ -186,14 +196,32 @@ function moveDuty(event) {
   const [dy, dx] = moves[event.key];
   const row = event.target.closest("tr");
   const col = [...row.querySelectorAll(".flow-duty")].indexOf(event.target);
-  const next = event.currentTarget.rows[row.rowIndex + dy]?.querySelectorAll(".flow-duty")[col + dx];
+  const rows = [...event.currentTarget.querySelectorAll("tr[data-step-row], tr[data-role-row]")];
+  const next = rows[rows.indexOf(row) + dy]?.querySelectorAll(".flow-duty")[col + dx];
   if (next) {
     event.preventDefault();
     next.focus();
   }
 }
 
-export default function AirportWorkflow({ flow, selected, selectedRole, onSelect, snapshot, tasks, taskId, onTask }) {
+function PhaseHeading({ phase, index, selected, onSelect, replay, phasesOnTop }) {
+  const label = <>
+    <small>{String(index + 1).padStart(2, "0")}</small>
+    {!phasesOnTop && phase.name.endsWith("阶段") ? <>{phase.name.slice(0, -2)}<span>阶段</span></> : phase.name}
+  </>;
+  const span = phase.steps.length || 1;
+  const title = phasesOnTop ? <span className="flow-stage-title">{label}</span> : label;
+  return <th className="flow-stage" {...(phasesOnTop
+    ? { scope: "colgroup", colSpan: span, "data-phase": phase.id }
+    : { scope: "rowgroup", rowSpan: span })}>
+    <div>{replay ? title : <button type="button" aria-label={`编辑阶段 ${phase.name}`} aria-pressed={selected}
+      onClick={() => onSelect({ kind: "flow-phase", id: phase.id })}>{title}</button>}</div>
+  </th>;
+}
+
+export default function AirportWorkflow({
+  flow, selected, selectedRole, selectedPhase, onSelect, snapshot, tasks, taskId, onTask, phasesOnTop = true, onTranspose,
+}) {
   const board = useRef(null);
   const [roleId, setRole] = useState("");
   const [compact, setCompact] = useState(true);
@@ -202,24 +230,94 @@ export default function AirportWorkflow({ flow, selected, selectedRole, onSelect
   const previewAction = previewRole && flow.nodes.find((node) => node.id === preview.step)?.participants[preview.roleId];
   const role = flow.roles.find((item) => item.id === roleId);
   const roleNodes = role && new Set(flow.nodes.filter((n) => Object.hasOwn(n.participants, roleId)).map((n) => n.id));
-  const groups = flow.phases.map((phase) => ({
-    ...phase, steps: flow.nodes.filter((node) => node.phase === phase.id).sort((a, b) => a.row - b.row),
-  }));
-  const { routes, width } = edgeTracks(flow.edges, groups.flatMap((phase) => phase.steps));
+  const groups = stageGroups(flow);
+  const edges = useMemo(() => stageEdges(flow), [flow.nodes, flow.edges]);
+  const { routes, width } = edgeTracks(edges, groups.flatMap((phase) => phase.steps));
   const replay = Boolean(snapshot);
   const hasRoles = flow.roles.length > 0;
   const focusRole = selectedRole ?? role?.id;
 
+  const columns = groups.flatMap((phase) => phase.steps.length
+    ? phase.steps.map((node) => ({ phase, node }))
+    : [{ phase, node: null }]);
+
   useLayoutEffect(() => {
     const table = board.current;
     const area = table.parentElement;
-    const header = [...table.querySelectorAll("[data-role-header]")].find((el) => el.dataset.roleHeader === focusRole);
-    if (!header) return;
-    const box = header.getBoundingClientRect();
+    const bounds = area.getBoundingClientRect();
+    const top = table.tHead.getBoundingClientRect().bottom;
     const left = table.querySelector(".flow-step-head").getBoundingClientRect().right;
-    const right = area.getBoundingClientRect().left + area.clientWidth;
-    if (box.left < left || box.right > right) area.scrollLeft += box.left - left - (right - left - box.width) / 2;
-  }, [focusRole, compact]);
+    function reveal(element, across) {
+      if (!element) return;
+      const box = element.getBoundingClientRect();
+      const start = across ? box.left : box.top;
+      const edge = across ? left : top;
+      const end = across ? bounds.left + area.clientWidth : bounds.top + area.clientHeight;
+      const size = across ? box.width : box.height;
+      if (start < edge || start + size > end) {
+        area[across ? "scrollLeft" : "scrollTop"] += start - edge - Math.max(0, (end - edge - size) / 2);
+      }
+    }
+    if (selectedPhase) {
+      const group = [...table.querySelectorAll("[data-phase]")].find((el) => el.dataset.phase === selectedPhase);
+      reveal(phasesOnTop ? group : group?.rows[0], phasesOnTop);
+    } else if (selected) {
+      reveal([...table.querySelectorAll("[data-node]")].find((el) => el.dataset.node === selected), phasesOnTop);
+    }
+    if (focusRole) {
+      reveal([...table.querySelectorAll("[data-role-header]")].find((el) => el.dataset.roleHeader === focusRole), !phasesOnTop);
+    }
+  }, [selectedPhase, selected, focusRole, flow.nodes, flow.phases, phasesOnTop, compact]);
+
+  const connections = <Connections board={board} edges={edges} routes={routes} selected={selected}
+    visited={snapshot?.visitedEdges} roleNodes={roleNodes} phasesOnTop={phasesOnTop} />;
+
+  const corner = <th className="flow-step-head" scope="col" rowSpan={phasesOnTop ? 2 : undefined}>
+    {phasesOnTop ? "流程岗位" : "小阶段"}
+    <span>{phasesOnTop ? `${flow.roles.length} 个岗位 · ${flow.nodes.length} 个小阶段` : `共 ${flow.nodes.length} 步`}</span>
+    {compact && hasRoles && <span className="flow-preview-hint">悬停蓝色格查看职责</span>}
+    {compact && previewAction && <div className="flow-preview">
+      <strong>{preview.step} · {previewRole.name}</strong>
+      <span>{previewAction}</span>
+    </div>}
+  </th>;
+
+  function roleHeader(item) {
+    return <th scope={phasesOnTop ? "row" : "col"} key={item.id} data-role-header={item.id} data-match={item.id === focusRole}>
+      <button type="button" className="flow-role" title={[item.name, item.responsibility].filter(Boolean).join(" · ")}
+        aria-label={`${replay ? "追踪" : "编辑"}岗位 ${item.id} ${item.name}`}
+        onClick={() => replay ? setRole(item.id === roleId ? "" : item.id)
+          : onSelect({ kind: "flow-role", id: item.id, label: item.name })}>
+        <small>{item.id}</small>
+        <RoleName role={item} compact={compact} />
+      </button>
+    </th>;
+  }
+
+  function phaseHeader(phase, index) {
+    return <PhaseHeading key={phase.id} phase={phase} index={index} selected={selectedPhase === phase.id}
+      onSelect={onSelect} replay={replay} phasesOnTop={phasesOnTop} />;
+  }
+
+  function stepHeader(phase, node, rail) {
+    return <th className={node ? "flow-step" : "flow-step flow-empty"} scope={phasesOnTop ? "col" : "row"}
+      key={node ? "node-" + node.id : "empty-" + phase.id} data-step-phase={phase.id}
+      data-phase-end={phasesOnTop && (!node || phase.steps.at(-1) === node)}>
+      {rail}
+      {node ? <Step node={node} edges={edges.filter((edge) => edge.source === node.id)}
+        selected={selected === node.id} visits={snapshot?.visits} hit={roleNodes?.has(node.id)} onSelect={onSelect} />
+        : replay ? "暂无小阶段" : <button type="button" aria-label={`在${phase.name}新增小阶段`}
+          onClick={() => onSelect({ kind: "new-step", phase: phase.id })}>新增小阶段</button>}
+    </th>;
+  }
+
+  function dutyCell(phase, node, item) {
+    return <td key={phasesOnTop ? "node-" + node.id : item.id} data-match={item.id === focusRole}
+      data-phase-end={phasesOnTop && phase.steps.at(-1) === node} data-active={selected === node.id}>
+      <Duty node={node} phase={phase} role={item} compact={compact} replay={replay} onPreview={setPreview}
+        selected={selectedRole === item.id && selected === node.id} onSelect={onSelect} />
+    </td>;
+  }
 
   return <div className="airport-flow">
     <div className="flow-tools">
@@ -227,7 +325,7 @@ export default function AirportWorkflow({ flow, selected, selectedRole, onSelect
         <label>岗位追踪
           <select value={role?.id ?? ""} onChange={(e) => {
             setRole(e.target.value);
-            if (!e.target.value) board.current.parentElement.scrollLeft = 0;
+            if (!e.target.value) board.current.parentElement[phasesOnTop ? "scrollTop" : "scrollLeft"] = 0;
           }}>
             <option value="">全部岗位（{flow.roles.length}）</option>
             {flow.roles.map((item) => <option value={item.id} key={item.id}>{item.name || item.id}</option>)}
@@ -238,6 +336,15 @@ export default function AirportWorkflow({ flow, selected, selectedRole, onSelect
           <button type="button" aria-pressed={!compact} onClick={() => setCompact(false)}>职责全文</button>
         </div>
       </>}
+      <button type="button" className="flow-transpose" aria-pressed={!phasesOnTop}
+        title={phasesOnTop ? "将岗位放到顶部，阶段放到左侧" : "将阶段放到顶部，岗位放到左侧"}
+        onClick={() => { setPreview(null); onTranspose(); }}>
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+          strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 5h11m-3-3 3 3-3 3M5 3v11m-3-3 3 3 3-3" />
+        </svg>
+        行列对调
+      </button>
       {snapshot && <label>任务追踪
         <select value={taskId} onChange={(e) => onTask(e.target.value)}>
           <option value="">全部任务</option>
@@ -246,7 +353,7 @@ export default function AirportWorkflow({ flow, selected, selectedRole, onSelect
       </label>}
       <span>{role ? [role.responsibility, `参与 ${roleNodes.size} 个小阶段`].filter(Boolean).join(" · ") :
         replay ? "绿色连线表示已经通过，点击小阶段筛选事件" :
-        hasRoles ? "点击列头编辑岗位，点击格子填写职责" : "点击「新增流程岗位」添加第一列，也可告诉模型开发助手。"}</span>
+        hasRoles ? "点名称编辑，点格子填职责" : "点击「新增流程岗位」添加首个岗位，也可告诉模型开发助手。"}</span>
     </div>
     {snapshot?.readiness.length > 0 && <div className="flow-readiness">
       <strong>已就绪 {snapshot.readiness.filter((item) => item.ready).length} / {tasks.find((t) => t.id === taskId).aircraft_count} 架</strong>
@@ -255,56 +362,51 @@ export default function AirportWorkflow({ flow, selected, selectedRole, onSelect
         {item.id} · {item.status}
       </button>)}
     </div>}
-    <div className="flow-scroll" role="region" aria-label={flow.name} tabIndex={0}
-      data-compact={compact && hasRoles} style={{ "--role-count": flow.roles.length, "--rail": `${width}px` }}>
-      <Connections board={board} edges={flow.edges} routes={routes} selected={selected}
-        visited={snapshot?.visitedEdges} roleNodes={roleNodes} />
+    <div key={String(phasesOnTop)} className="flow-scroll" role="region" aria-label={flow.name} tabIndex={0}
+      data-phases-top={phasesOnTop} data-compact={compact && hasRoles}
+      style={{ "--role-count": flow.roles.length, "--step-count": columns.length, "--rail": `${width}px`,
+        "--single-count": groups.filter((phase) => phase.steps.length < 2).length }}>
+      {!phasesOnTop && connections}
       <table className="flow-board" ref={board} aria-label={flow.name} onKeyDown={!replay ? moveDuty : undefined}>
-        <thead><tr>
-          <th className="flow-stage-head" scope="col">阶段</th>
-          <th className="flow-step-head" scope="col" aria-label="小阶段">
-            小阶段<span>共 {flow.nodes.length} 步</span>
-            {compact && hasRoles && <span className="flow-preview-hint">悬停蓝色格查看职责</span>}
-            {compact && previewAction && <div className="flow-preview">
-              <strong>{preview.step} · {previewRole.name}</strong>
-              <span>{previewAction}</span>
-            </div>}
-          </th>
-          {flow.roles.map((item) => (
-            <th scope="col" key={item.id} data-role-header={item.id} data-match={item.id === focusRole}>
-              <button type="button" className="flow-role" title={[item.name, item.responsibility].filter(Boolean).join(" · ")}
-                aria-label={`${replay ? "追踪" : "编辑"}岗位 ${item.id} ${item.name}`}
-                onClick={() => replay ? setRole(item.id === roleId ? "" : item.id)
-                  : onSelect({ kind: "flow-role", id: item.id, label: item.name })}>
-                <small>{item.id}</small>
-                <RoleName role={item} compact={compact} />
-              </button>
-            </th>
-          ))}
-        </tr></thead>
-        {groups.map((phase, p) => (
-          <tbody key={phase.id} data-phase={phase.id}>
-            {phase.steps.map((node, i) => (
-              <tr key={node.id} data-active={selected === node.id}>
-                {i === 0 && <th className="flow-stage" scope="rowgroup" rowSpan={phase.steps.length}>
-                  <div><small>{String(p + 1).padStart(2, "0")}</small>
-                    {phase.name.endsWith("阶段") ? <>{phase.name.slice(0, -2)}<span>阶段</span></> : phase.name}
-                  </div>
-                </th>}
-                <th className="flow-step" scope="row">
-                  <Step node={node} edges={flow.edges.filter((edge) => edge.source === node.id)}
-                    selected={selected === node.id} visits={snapshot?.visits} hit={roleNodes?.has(node.id)} onSelect={onSelect} />
-                </th>
-                {flow.roles.map((item) => (
-                  <td key={item.id} data-match={item.id === focusRole}>
-                    <Duty node={node} phase={phase} role={item} compact={compact} replay={replay} onPreview={setPreview}
-                      selected={selectedRole === item.id && selected === node.id} onSelect={onSelect} />
-                  </td>
-                ))}
+        {phasesOnTop ? <>
+          <colgroup><col className="flow-role-column" /></colgroup>
+          {groups.map((phase) => <colgroup key={phase.id} span={phase.steps.length || 1} />)}
+          <thead>
+            <tr>{corner}{groups.map(phaseHeader)}</tr>
+            <tr>{columns.map(({ phase, node }, i) => stepHeader(phase, node, i === 0 && connections))}</tr>
+          </thead>
+          <tbody>
+            {flow.roles.map((item) => (
+              <tr key={item.id} data-role-row={item.id}>
+                {roleHeader(item)}
+                {columns.map(({ phase, node }) => node ? dutyCell(phase, node, item)
+                  : <td key={"empty-" + phase.id} className="flow-blank" data-phase-end />)}
               </tr>
             ))}
           </tbody>
-        ))}
+        </> : <>
+          <thead><tr>
+            <th className="flow-stage-head" scope="col">阶段</th>
+            {corner}
+            {flow.roles.map(roleHeader)}
+          </tr></thead>
+          {groups.map((phase, p) => (
+            <tbody key={phase.id} data-phase={phase.id}>
+              {phase.steps.length === 0 && <tr>
+                {phaseHeader(phase, p)}
+                {stepHeader(phase, null)}
+                {hasRoles && <td colSpan={flow.roles.length} />}
+              </tr>}
+              {phase.steps.map((node, i) => (
+                <tr key={node.id} data-step-row={node.id}>
+                  {i === 0 && phaseHeader(phase, p)}
+                  {stepHeader(phase, node)}
+                  {flow.roles.map((item) => dutyCell(phase, node, item))}
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </>}
       </table>
     </div>
   </div>;

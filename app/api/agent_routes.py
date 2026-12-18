@@ -34,6 +34,7 @@ class AgentMessageRequest(StrictModel):
     airport_run_id: str | None = Field(default=None, min_length=1, max_length=64)
     airport_sample_index: int | None = Field(default=None, strict=True, ge=1, le=1000)
     airport_display_message: str | None = Field(default=None, min_length=1, max_length=100000)
+    airport_phases_on_top: bool = Field(default=True, strict=True)
 
 
 def _sse(event: dict[str, Any]) -> str:
@@ -209,6 +210,7 @@ async def send_agent_message(
             task = await manager.send_message(
                 session_id, body.message, display_message=body.airport_display_message,
                 selected_run=body.airport_run_id, selected_sample=body.airport_sample_index,
+                phases_on_top=body.airport_phases_on_top,
             )
         except Exception as exc:
             raise _agent_error(exc) from exc

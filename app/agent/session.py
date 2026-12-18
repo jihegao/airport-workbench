@@ -90,19 +90,24 @@ def _message_text(message: Any) -> str:
     return "".join(parts)
 
 
-def build_agent_prompt(message: str, role: AirportRole, task: AgentTask) -> str:
+def build_agent_prompt(message: str, role: AirportRole, task: AgentTask, *, phases_on_top: bool = True) -> str:
     if role == "model_development":
         guidance = (
             "模型开发助手。可以按明确的建模要求调用 get_airport_model 读取版本，再用 update_airport_model 编辑并应用，"
             "由后端编译校验。实验由实验分析助手负责。"
             "当前项目的 workflow 驱动泳道图和仿真。先读 workflow_contract 和 schema。"
             "局部编辑用 update_airport_model 的 workflow_changes，按 nodes/edges/roles/lanes/phases 下的编号指定字段，"
-            "新编号创建，null 删除。横轴是流程岗位 roles，纵向按 phases 分组，一个节点是一个小阶段，lane 表示业务对象。"
+            "新编号创建，null 删除。一个节点是一个小阶段，lane 表示业务对象。"
+            "增删、改名或排序阶段和小阶段，优先用顶层 stage_edits，按 workflow_contract.stages 提交。"
+            '例如 {"stage_edits":[{"action":"add_phase","id":"P5","name":"复盘","position":4},'
+            '{"action":"move_step","id":"13","phase":"P5","position":1}]}。'
+            "排序调整显示位置并保留执行连线。新增小阶段用 add_step 指定 edge_id。"
+            "删除前核对分工与执行动作。需要承接却没有明确目标时先询问，不能擅自删除连线或跳过内置动作。"
             "修改岗位名和总体职责用 workflow_changes.roles 的 name、responsibility。保留已有岗位编号。"
             "修改小阶段职责用顶层 duty_changes，按节点编号和岗位编号填写，null 清空单格，删除岗位时同步清空对应分工。"
             '例如 {"duty_changes":{"05":{"R08":"汇总单机状态"}}}。仅整组替换节点分工时写 participants。'
             '示例 {"workflow_changes":{"nodes":{"05":{"minutes":2}}}}。'
-            "增加步骤时在同次修改中把原边 target 改到新 step，并补新边接回原目标。when 在连线上，缺失信号不命中。"
+            "用 workflow_changes 手动创建分支时要同次接好进出连线。when 在连线上，缺失信号不命中。"
             "step 耗时不占班组，support、repair 的 minutes 增加班组时间。跨节点编辑要一次提交，"
             "全量替换才用 changes.workflow，保留图数据。不得把流程岗位误建成排序岗位。"
             "可按职责和输入输出关系新建管理岗位，用 add_management_roles 追加，按编号修改用 management_role_changes。"
@@ -128,7 +133,13 @@ def build_agent_prompt(message: str, role: AirportRole, task: AgentTask) -> str:
             guidance += f"页面选中的推演编号为 {json.dumps(task.selected_run, ensure_ascii=False)}。"
             if task.selected_sample is not None:
                 guidance += f"样本序号为 {task.selected_sample}。"
-    return f"[机场助手任务]\n{guidance}\n[用户请求]\n{message}"
+    layout = (
+        "当前泳道图顶部按阶段分组，每列一个小阶段，左侧每行一个岗位。阶段和小阶段从左到右排列。"
+        if phases_on_top else
+        "当前泳道图顶部每列一个岗位，左侧按阶段分组，每行一个小阶段。阶段和小阶段从上到下排列。"
+    )
+    layout += "用户只想对调行列时，说明当前方向并指引点击泳道图工具栏的「行列对调」。此操作只改变视图，无需修改模型。"
+    return f"[机场助手任务]\n{guidance}\n{layout}\n[用户请求]\n{message}"
 
 
 class AgentSession:
@@ -636,6 +647,7 @@ class AgentSessionManager:
         display_message: str | None = None,
         selected_run: str | None = None,
         selected_sample: int | None = None,
+        phases_on_top: bool = True,
     ) -> AgentTask:
         session = self.get_session(session_id)
         async with session._lock:
@@ -656,7 +668,7 @@ class AgentSessionManager:
             session._watchdog = asyncio.create_task(
                 session.watchdog(task, self.settings.agent_timeout_seconds), name=f"agent-watchdog-{task.task_id}",
             )
-        prompt = build_agent_prompt(message, session.role, task)
+        prompt = build_agent_prompt(message, session.role, task, phases_on_top=phases_on_top)
         try:
             await session.client.prompt(prompt)
         except Exception as exc:

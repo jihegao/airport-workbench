@@ -46,17 +46,14 @@ PREFLIGHT = {("receive", "next"), ("assign", "next"), ("support", "next"), ("joi
 INSTANT = {("fly", "next"), ("fly", "result"), ("join", "expired"), ("outcome", "next")}
 
 
-class WorkflowNode(StrictModel):
+class WorkflowOperation(StrictModel):
     id: RoleText
     name: RoleText
-    phase: RoleText
     lane: RoleText
-    row: int = Field(default=1, ge=1, strict=True, description="同阶段按行升序排列")
     op: Literal[
         "receive", "assign", "support", "join", "fly", "monitor", "repair",
         "check", "service", "release", "outcome", "review", "step", "hold",
     ]
-    participants: dict[RoleText, RoleText] = Field(default_factory=dict, description="岗位 id 到本节点具体动作")
     detail: str = ""
     minutes: float = Field(default=0, ge=0, strict=True, description="step 等待分钟，support 和 repair 追加班组占用分钟")
     select_by: Literal["id", "least_sorties", "shortest_preparation"] | None = None
@@ -64,13 +61,22 @@ class WorkflowNode(StrictModel):
     service_mode: Literal["same_day", "turnaround", "servicing"] | None = None
 
     @model_validator(mode="after")
-    def check_options(self) -> WorkflowNode:
+    def check_options(self) -> WorkflowOperation:
         if self.minutes and self.op not in {"step", "support", "repair"}:
             raise ValueError(f"节点 {self.id} 不支持耗时，请插入 step")
         for option, operation in (("select_by", "assign"), ("allow_deferral", "check"), ("service_mode", "service")):
             if getattr(self, option) is not None and self.op != operation:
                 raise ValueError(f"{option} 仅适用于 {operation}")
         return self
+
+
+class WorkflowNode(WorkflowOperation):
+    phase: RoleText
+    row: int = Field(default=1, ge=1, strict=True, description="同阶段内的显示顺序，按升序排列")
+    participants: dict[RoleText, RoleText] = Field(default_factory=dict, description="岗位 id 到本节点具体动作")
+    operations: list[WorkflowOperation] = Field(
+        default_factory=list, description="本小阶段承接的其他执行动作，原交接线继续引用动作编号"
+    )
 
 
 class WorkflowCondition(StrictModel):
@@ -121,14 +127,14 @@ class AirportWorkflow(StrictModel):
         phases = ids(self.phases, "阶段")
         roles = ids(self.roles, "岗位")
         lanes = ids(self.lanes, "泳道")
-        ids(self.nodes, "节点")
+        ids([op for node in self.nodes for op in (node, *node.operations)], "节点或动作")
         ids(self.edges, "连线")
         for role in self.roles:
             unknown = role.activities.keys() - phases
             if unknown:
                 raise ValueError(f"{role.name} 引用了不存在的阶段 {sorted(unknown)}")
         for node in self.nodes:
-            if node.phase not in phases or node.lane not in lanes:
+            if node.phase not in phases or any(op.lane not in lanes for op in (node, *node.operations)):
                 raise ValueError(f"节点 {node.id} 引用了不存在的阶段或泳道")
             if unknown := node.participants.keys() - roles:
                 raise ValueError(f"节点 {node.id} 引用了不存在的岗位 {sorted(unknown)}")
@@ -139,8 +145,9 @@ class AirportWorkflow(StrictModel):
 
 class WorkflowGraph:
     def __init__(self, flow: AirportWorkflow):
-        self.nodes = {n.id: n for n in flow.nodes}
-        self.actions = {n.op: n for n in flow.nodes if n.op in PORTS}
+        self.nodes = {op.id: op for node in flow.nodes for op in (node, *node.operations)}
+        self.owners = {op.id: node for node in flow.nodes for op in (node, *node.operations)}
+        self.actions = {n.op: n for n in self.nodes.values() if n.op in PORTS}
         self.routes: dict[tuple[str, str], list[WorkflowEdge]] = defaultdict(list)
         for edge in flow.edges:
             self.routes[edge.source, edge.port].append(edge)

@@ -1,4 +1,5 @@
 import { WorkflowFields } from "./AirportWorkflow";
+import { NewStage, StageControls } from "./AirportStages";
 import { useEffect, useRef, useState } from "react";
 import { ManagementFields, managementIssue, postflightWork } from "./AirportManagement";
 import { NumberField, SelectField } from "./AirportProperties";
@@ -56,6 +57,7 @@ function jobSteps(scenario, id) {
 }
 
 export function objectParameters(scenario, { kind, id, roleId }) {
+  if (kind === "flow-phase") return { name: scenario.workflow.phases.find((phase) => phase.id === id).name };
   if (kind === "flow-role") {
     const { name, responsibility } = scenario.workflow.roles.find((role) => role.id === id);
     return { name, responsibility };
@@ -101,6 +103,10 @@ export function objectParameters(scenario, { kind, id, roleId }) {
 }
 
 export function updateObject(scenario, { kind, id, roleId }, parameters) {
+  if (kind === "flow-phase") {
+    const phases = scenario.workflow.phases.map((phase) => phase.id === id ? { ...phase, name: parameters.name } : phase);
+    return { ...scenario, workflow: { ...scenario.workflow, phases } };
+  }
   if (kind === "flow-role") {
     const roles = scenario.workflow.roles.map((role) => role.id === id ? { ...role, ...parameters } : role);
     return { ...scenario, workflow: { ...scenario.workflow, roles } };
@@ -450,27 +456,48 @@ export function removeWorkflowRole(scenario, id) {
   return { ...scenario, workflow: { ...workflow, roles, nodes } };
 }
 
-const inspectorTitles = { management: "管理岗位", "flow-role": "流程岗位", "flow-duty": "小阶段职责" };
+const inspectorTitles = {
+  management: "管理岗位", "flow-role": "流程岗位", "flow-duty": "小阶段职责",
+  "new-phase": "新增阶段", "new-step": "新增小阶段", "flow-phase": "编辑阶段", flow: "编辑小阶段",
+};
 const fillExamples = {
+  "flow-phase": "例如，将阶段改名为飞行准备阶段",
   "flow-role": "例如，调整岗位名称，并概括岗位的总体职责",
   "flow-duty": "例如，补充需要交接的内容和接收岗位",
   flow: "例如，把等待时间改为 2 分钟",
   management: "例如，让窗口更近的任务优先，权重为 2",
 };
 
-export function ObjectInspector({ object, scenario, disabled, onChange, onClose, onFill, onApply }) {
+export function ObjectInspector({ object, scenario, disabled, onChange, onClose, onFill, onApply, onStage, onSelect, phasesOnTop }) {
   const [instruction, setInstruction] = useState("");
   const [filling, setFilling] = useState(false);
+  const [staging, setStaging] = useState(false);
+  const [stageError, setStageError] = useState("");
   const [message, setMessage] = useState("");
   const close = useRef(null);
   const params = objectParameters(scenario, object);
   const { kind, id } = object;
-  const locked = disabled || filling;
+  const locked = disabled || filling || staging;
+  const isStage = kind === "flow-phase" || kind === "flow";
+  const missingName = (isStage || kind === "flow-role") && !params.name.trim();
   useEffect(() => { close.current?.focus(); }, []);
 
   function edit(patch) {
     setMessage("");
+    setStageError("");
     onChange(updateObject(scenario, object, { ...params, ...patch }));
+  }
+
+  async function submitStage(patch) {
+    setStageError("");
+    setStaging(true);
+    try {
+      await onStage(patch);
+    } catch (failure) {
+      setStageError(failure.message);
+    } finally {
+      setStaging(false);
+    }
   }
 
   async function fill(event) {
@@ -495,12 +522,21 @@ export function ObjectInspector({ object, scenario, disabled, onChange, onClose,
       <header>
         <div>
           <h2 id="airport-inspector-title">{inspectorTitles[kind] ?? "属性与参数"}</h2>
-          <p>{kind === "management" || kind === "flow-role" ? id : object.label}</p>
+          {id && <p>{isStage || kind === "management" || kind === "flow-role" ? id : object.label}</p>}
         </div>
         <button ref={close} type="button" className="button compact" onClick={onClose}>关闭</button>
       </header>
       <div className="airport-inspector-body">
         <fieldset disabled={locked} className="airport-permission-group airport-inspector-fields">
+          {["new-phase", "new-step"].includes(kind) && <NewStage flow={scenario.workflow} object={object} submit={submitStage} />}
+          {isStage && <>
+            <label className="airport-field">{kind === "flow-phase" ? "阶段名称" : "小阶段名称"}
+              <input value={params.name} onChange={(event) => edit({ name: event.target.value })} />
+            </label>
+            {missingName && <p className="airport-role-issue">请填写名称。</p>}
+            <StageControls flow={scenario.workflow} object={object} submit={submitStage} onSelect={onSelect} phasesOnTop={phasesOnTop} />
+          </>}
+          {stageError && <p role="alert" className="airport-role-issue">{stageError}</p>}
           {kind === "flow-role" && <>
             <label className="airport-field">岗位名称
               <input value={params.name} onChange={(event) => edit({ name: event.target.value })} />
@@ -509,7 +545,7 @@ export function ObjectInspector({ object, scenario, disabled, onChange, onClose,
             <label className="airport-field">岗位总体职责
               <textarea rows="4" value={params.responsibility} onChange={(event) => edit({ responsibility: event.target.value })} />
             </label>
-            <p>点击该岗位下的格子，可分别编辑各小阶段的职责。</p>
+            <p>点击该岗位与小阶段的交叉格，可编辑对应职责。</p>
             <button type="button" className="button" onClick={() => {
               const count = scenario.workflow.nodes.filter((node) => Object.hasOwn(node.participants, id)).length;
               if (!window.confirm(`移除岗位「${params.name || id}」及其 ${count} 条小阶段职责？应用草稿后生效。`)) return;
@@ -596,7 +632,7 @@ export function ObjectInspector({ object, scenario, disabled, onChange, onClose,
         </form>}
       </div>
       {params && onApply && <footer>
-        <button type="button" className="button primary compact" disabled={locked || (kind === "management" && Boolean(managementIssue(params))) || (kind === "flow-role" && !params.name.trim())} onClick={onApply}>应用草稿</button>
+        <button type="button" className="button primary compact" disabled={locked || missingName || (kind === "management" && Boolean(managementIssue(params)))} onClick={onApply}>应用草稿</button>
       </footer>}
     </aside>
   );

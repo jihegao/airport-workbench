@@ -20,16 +20,16 @@ test("airport model drafts are applied relative to the version they were based o
   assert.equal(request.headers["If-Match"], `"${previousRevision}"`);
 });
 
-test("selected sample and draft marker are carried in airport chat requests", async (t) => {
+test("chat includes the active axes, selected sample and draft marker", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response("{}"));
-  await api.sendAirportMessage("id", "analysis-token", "解释样本", "batch-1", undefined, 2);
-  await api.sendAirportMessage("id", "model-token", "长草稿提示词", null, "填参", null);
+  await api.sendAirportMessage("id", "analysis-token", "解释样本", "batch-1", undefined, 2, true);
+  await api.sendAirportMessage("id", "model-token", "长草稿提示词", null, "填参", null, false);
   const [, analysis] = fetch.mock.calls[0].arguments;
   const [, draft] = fetch.mock.calls[1].arguments;
   assert.deepEqual(JSON.parse(analysis.body), {
-    message: "解释样本", airport_run_id: "batch-1", airport_sample_index: 2,
+    message: "解释样本", airport_run_id: "batch-1", airport_sample_index: 2, airport_phases_on_top: true,
   });
-  assert.deepEqual(JSON.parse(draft.body), { message: "长草稿提示词", airport_display_message: "填参" });
+  assert.deepEqual(JSON.parse(draft.body), { message: "长草稿提示词", airport_display_message: "填参", airport_phases_on_top: false });
 });
 
 
@@ -40,4 +40,16 @@ test("deleting a history entry authorizes the experiment role and accepts an emp
   assert.equal(path, "/api/airport/history/run-1");
   assert.equal(request.method, "DELETE");
   assert.equal(request.headers.Authorization, "Bearer analysis-token");
+});
+
+test("stage preview sends the current draft without saving or replacing the applied model", async (t) => {
+  const workflow = { phases: [{ id: "P1", name: "准备" }] };
+  const edit = { action: "add_phase", id: "P2", name: "复核" };
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify(workflow)));
+  await api.previewAirportStage("model-token", workflow, edit);
+  const [path, req] = fetch.mock.calls[0].arguments;
+  assert.equal(path, "/api/airport/model/stages/preview");
+  assert.equal(req.method, "POST");
+  assert.equal(req.headers.Authorization, "Bearer model-token");
+  assert.deepEqual(JSON.parse(req.body), { workflow, stage_edits: [edit] });
 });

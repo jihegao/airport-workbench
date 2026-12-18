@@ -62,10 +62,21 @@ export default function airportTools(pi: ExtensionAPI) {
   pi.registerTool({
     name: "update_airport_model",
     label: "修改机场模型",
-    description: "修改并应用当前项目。先读取模型与 revision。workflow_changes 按集合和编号编辑图，新增用新编号和完整字段，删除用 null，不在字段里传 id。roles 修改岗位及总体职责，duty_changes 修改小阶段的岗位职责。changes.workflow 用于整组替换。排序岗位单独使用 add_management_roles 或 management_role_changes。",
+    description: "修改并应用当前项目。先读取模型与 revision。阶段和小阶段的增删改名排序用 stage_edits。workflow_changes 按集合和编号编辑图，新增用新编号和完整字段，删除用 null，不在字段里传 id。roles 修改岗位及总体职责，duty_changes 修改小阶段的岗位职责。changes.workflow 用于整组替换。排序岗位单独使用 add_management_roles 或 management_role_changes。",
     parameters: Type.Object({
       revision: Type.String({ minLength: 64, maxLength: 64 }),
       changes: Type.Optional(fields),
+      stage_edits: Type.Optional(Type.Array(Type.Object({
+        action: Type.String({ enum: ["add_phase", "rename_phase", "move_phase", "delete_phase",
+          "add_step", "rename_step", "move_step", "delete_step", "restore_step"] }),
+        id: Type.String({ minLength: 1 }),
+        name: Type.Optional(Type.String({ minLength: 1 })),
+        phase: Type.Optional(Type.String({ description: "新增、移动或拆出小阶段的目标阶段编号" })),
+        position: Type.Optional(Type.Integer({ minimum: 1, description: "目标显示位置，从 1 开始，执行仍按连线" })),
+        edge_id: Type.Optional(Type.String({ description: "新增小阶段插入的执行交接线编号" })),
+        minutes: Type.Optional(Type.Number({ minimum: 0 })),
+        move_to: Type.Optional(Type.String({ description: "删除时承接内容的同级阶段或小阶段编号，普通步骤自动接续时省略" })),
+      }), { description: "按顺序增删、改名、调整阶段或小阶段位置。请先读 workflow_contract.stages。" })),
       duty_changes: Type.Optional(Type.Record(Type.String(), Type.Record(Type.String(), Type.Union([Type.String(), Type.Null()])), {
         description: '按小阶段编号和岗位编号更新单元格，如 {"05":{"R08":"汇总状态","R10":null}}。null 清空，其他单元格保留。',
       })),

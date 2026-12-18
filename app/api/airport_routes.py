@@ -11,15 +11,17 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi import Path as ApiPath
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.airport.service import AirportWorkspace
 from app.airport.store import AirportBatchRecord, AirportRole, AirportRun, AirportStore, ModelConflict, model_revision
+from app.model import StrictModel
 from app.simulation.airport import AirportExperiment, AirportModel, AirportResult, AirportScenario, run_airport
 from app.simulation.airport_batch import AirportBatchSettings, compile_airport
 from app.simulation.errors import SimulationRuntimeError
 from app.simulation.workflow import AirportWorkflow
+from app.simulation.workflow_edit import StageEdit, StageEditError, edit_stages
 
 router = APIRouter(prefix="/api/airport", tags=["airport"])
 SAMPLE_PATH = Path(__file__).resolve().parents[2] / "examples" / "airport_operations.json"
@@ -170,6 +172,22 @@ def validate_airport_model(model: AirportModel, access: AuthorizedAirport) -> Ai
     require_airport_role(access, "model_development")
     _validate_model_compiles(model)
     return model
+
+
+class StageDraft(StrictModel):
+    workflow: AirportWorkflow
+    stage_edits: list[StageEdit] = Field(min_length=1)
+
+
+@router.post("/model/stages/preview", response_model=AirportWorkflow)
+def preview_stages(draft: StageDraft, access: AuthorizedAirport) -> AirportWorkflow:
+    require_airport_role(access, "model_development")
+    try:
+        return edit_stages(draft.workflow, draft.stage_edits)
+    except StageEditError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ValidationError as exc:
+        raise _request_validation_error(exc) from exc
 
 
 @router.get("/batches", response_model=list[AirportBatchRecord])

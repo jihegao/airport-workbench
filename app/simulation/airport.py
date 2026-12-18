@@ -360,6 +360,9 @@ class _AirportRuntime:
         if self.graph and event_type in {"task_arrived", "workflow_transition"}:
             for link in self.graph.routes.get((node_id, "info"), ()):
                 self.review_inputs[link.id] = self.review_inputs.get(link.id, 0) + 1
+        if self.graph and node_id != self.graph.owners[node_id].id:
+            data["operation_id"] = node_id
+            node_id = self.graph.owners[node_id].id
         self.events.append(
             SimulationEvent(
                 node_id=node_id, seq=len(self.events), time=self.now, event_type=event_type,
@@ -414,7 +417,7 @@ class _AirportRuntime:
                     context["matched"] = {test.field: values[test.field] for test in edge.when}
                 self._emit("workflow_transition", "workflow", entity, flow_node=node.id,
                            edge_id=edge.id, source=source, port=output, action=node.op,
-                           participants=list(node.participants), minutes=node.minutes, **context)
+                           participants=list(graph.owners[node.id].participants), minutes=node.minutes, **context)
                 context.pop("matched", None)
                 if op == "support" and node.op == "support":
                     allocation.reporting = False

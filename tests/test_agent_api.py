@@ -431,7 +431,9 @@ def test_edit_flow_is_atomic_and_scoped_to_project_and_snapshot(setup):
 def test_agent_edits_role_and_individual_duties_without_replacing_neighbors(setup):
     http, manager, _, tokens = setup
     editor = Assistant(http, manager, tokens["model_development"])
-    assert editor.message({"message": "调整岗位和小阶段分工并保存"}).status_code == 202
+    assert editor.message({"message": "调整岗位和小阶段分工并保存", "airport_phases_on_top": False}).status_code == 202
+    assert "顶部每列一个岗位" in editor.pi.prompt_text
+    assert "泳道图工具栏的「行列对调」" in editor.pi.prompt_text
     assert "duty_changes" in editor.pi.prompt_text
     state = editor.tool("get_airport_model")
     assert "duty_changes" in state["workflow_contract"]["duties"]
@@ -463,3 +465,52 @@ def test_agent_edits_role_and_individual_duties_without_replacing_neighbors(setu
                           duty_changes={"05": {"R19": None}, "14": {"R19": None}})
     assert len(removed["model"]["workflow"]["roles"]) == 18
     assert all("R19" not in node["participants"] for node in removed["model"]["workflow"]["nodes"])
+
+
+def test_stage_draft_and_agent_share_edits_without_writing_during_preview(setup):
+    http, manager, _, tokens = setup
+    editor = Assistant(http, manager, tokens["model_development"])
+    analyst = Assistant(http, manager, tokens["experiment_analysis"])
+    assert editor.message({"message": "调整顺序", "airport_phases_on_top": "false"}).status_code == 422
+    assert editor.message({"message": "添加阶段和小阶段，调整次序并应用"}).status_code == 202
+    assert "顶部按阶段分组，每列一个小阶段，左侧每行一个岗位" in editor.pi.prompt_text
+    assert "只改变视图，无需修改模型" in editor.pi.prompt_text
+    assert "stage_edits" in editor.pi.prompt_text
+    baseline = editor.tool("get_airport_model")
+    assert "move_step" in baseline["workflow_contract"]["stages"]
+    flow = baseline["model"]["workflow"]
+    actions = [
+        {"action": "add_phase", "id": "P5", "name": "交接", "position": 3},
+        {"action": "add_step", "id": "15", "name": "汇总", "phase": "P2", "position": 3, "edge_id": "e05-06"},
+        {"action": "rename_phase", "id": "P5", "name": "作业复核"},
+        {"action": "rename_step", "id": "15", "name": "单机复核"},
+        {"action": "move_phase", "id": "P5", "position": 2},
+        {"action": "move_step", "id": "15", "phase": "P5", "position": 1},
+    ]
+    path = "/api/airport/model/stages/preview"
+    body = {"workflow": flow, "stage_edits": actions}
+    assert http.post(path, headers=analyst.headers, json=body).status_code == 403
+    preview = http.post(path, headers=editor.headers, json=body)
+    assert preview.status_code == 200, preview.text
+    assert editor.tool("get_airport_model")["revision"] == baseline["revision"]
+    assert [p["id"] for p in preview.json()["phases"]] == ["P1", "P5", "P2", "P3", "P4"]
+    for bad in ({"action": "delete_phase", "id": "P5"}, {"action": "delete_step", "id": "06"},
+                {"action": "move_phase", "id": "P2", "position": 8}, {"action": "other", "id": "P1"}):
+        assert http.post(path, headers=editor.headers, json={**body, "stage_edits": actions + [bad]}).status_code == 422
+        editor.tool("update_airport_model", revision=baseline["revision"], stage_edits=actions + [bad], status=422)
+    editor.tool("update_airport_model", revision=baseline["revision"], stage_edits=actions,
+                changes={"workflow": flow}, status=422)
+    assert editor.tool("get_airport_model")["model"] == baseline["model"]
+    applied = editor.tool("update_airport_model", revision=baseline["revision"], stage_edits=actions,
+                          duty_changes={"15": {"R16": "核对记录"}})
+    expected = preview.json()
+    next(n for n in expected["nodes"] if n["id"] == "15")["participants"]["R16"] = "核对记录"
+    assert applied["model"]["workflow"] == expected
+    editor.tool("update_airport_model", revision=baseline["revision"], stage_edits=actions, status=409)
+    assert analyst.message({"message": "检查阶段"}).status_code == 202
+    removals = [{"action": "delete_step", "id": "15"}, {"action": "delete_phase", "id": "P5"}]
+    analyst.tool("update_airport_model", revision=applied["revision"], stage_edits=removals, status=403)
+    saved = editor.tool("update_airport_model", revision=applied["revision"], stage_edits=removals)
+    assert saved["model"]["workflow"]["edges"] == flow["edges"]
+    assert saved["model"]["workflow"]["phases"] == flow["phases"]
+    assert len(saved["model"]["workflow"]["nodes"]) == 14

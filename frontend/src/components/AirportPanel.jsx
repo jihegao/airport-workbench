@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import AirportAgent from "./AirportAgent";
 import AirportWorkflow from "./AirportWorkflow";
+import { operationOwners } from "./workflowStages";
 import {
   decisions, jobKinds, ManagementLanes, managementIssue, managementStep, newManagementRole,
 } from "./AirportManagement";
@@ -330,11 +331,11 @@ function ObjectTabs({ prefix, selected, onSelect }) {
 }
 
 function logicStep(object) {
-  if (object?.kind === "flow-role") return undefined;
+  if (object?.kind === "flow-role" || object?.kind === "flow-phase") return undefined;
   return object?.kind === "management" ? managementStep(object.id) : object?.id;
 }
 
-function LogicView({ scenario, inspected, selectedRole, activeRoleIds, snapshot, onSelect, onAdd, onAddRole, editable, taskId, onTask }) {
+function LogicView({ scenario, inspected, selectedRole, selectedPhase, activeRoleIds, snapshot, onSelect, onAdd, onAddRole, editable, taskId, onTask, phasesOnTop, onTranspose }) {
   const flow = scenario.workflow?.nodes?.length ? scenario.workflow : null;
   return (
     <section className="airport-graph" aria-label="机场运营逻辑">
@@ -343,6 +344,11 @@ function LogicView({ scenario, inspected, selectedRole, activeRoleIds, snapshot,
         <span><i aria-hidden="true" />流程与事件</span>
         <span><i className="is-data" aria-hidden="true" />{flow ? "信息汇总" : "决策数据"}</span>
         {onAdd && <div className="flow-actions">
+          {flow && <>
+            <button type="button" className="button" onClick={() => onSelect({ kind: "new-phase" })} disabled={!editable}>新增阶段</button>
+            <button type="button" className="button" onClick={() => onSelect({ kind: "new-step",
+              phase: selectedPhase ?? flow.nodes.find((n) => n.id === inspected)?.phase })} disabled={!editable}>新增小阶段</button>
+          </>}
           {flow && <button type="button" className="button" onClick={onAddRole} disabled={!editable}>新增流程岗位</button>}
           <button type="button" className="button" onClick={onAdd} disabled={!editable}>{flow ? "新增排序岗位" : "新增管理岗位"}</button>
         </div>}
@@ -350,7 +356,8 @@ function LogicView({ scenario, inspected, selectedRole, activeRoleIds, snapshot,
       <div role="region" aria-label="机场运营泳道图">
         <ManagementLanes roles={scenario.management_roles} activeStep={inspected} activeRoleIds={activeRoleIds}
           counts={snapshot?.blockCounts} onSelect={onSelect} />
-        {flow ? <AirportWorkflow flow={flow} selected={inspected} selectedRole={selectedRole} snapshot={snapshot}
+        {flow ? <AirportWorkflow flow={flow} selected={inspected} selectedRole={selectedRole} selectedPhase={selectedPhase} snapshot={snapshot}
+          phasesOnTop={phasesOnTop} onTranspose={onTranspose}
           tasks={scenario.tasks} taskId={taskId} onTask={onTask} onSelect={onSelect} /> :
         <div className="airport-diagram-scroll" tabIndex={0}>
           <Diagram activeStep={inspected} counts={snapshot?.blockCounts} onSelect={onSelect} managementRoles={scenario.management_roles} />
@@ -380,6 +387,8 @@ export default function AirportPanel({ activeView, navigation, project, projectC
   const [sampleAttempt, setSampleAttempt] = useState(0);
   const [modelSection, setModelSection] = useState("logic");
   const [replaySection, setReplaySection] = useState("logic");
+  const [phasesOnTop, setPhasesOnTop] = useState(true);
+  const flowLayout = { phasesOnTop, onTranspose: () => setPhasesOnTop((value) => !value) };
   const [inspected, setInspected] = useState(null);
   const modelAgent = useRef(null);
   const draftRevision = useRef(0);
@@ -490,6 +499,15 @@ export default function AirportPanel({ activeView, navigation, project, projectC
 
   async function saveModel() {
     if (!canEditModel || !modelDraft || draftStale || saving || running) return;
+    const emptyPhase = modelDraft.workflow?.phases.find((phase) => !phase.name.trim());
+    const emptyStep = modelDraft.workflow?.nodes.find((node) => !node.name.trim());
+    if (emptyPhase || emptyStep) {
+      const id = (emptyPhase ?? emptyStep).id;
+      setError(`请填写${emptyPhase ? "阶段" : "小阶段"} ${id} 的名称。`);
+      setModelSection("logic");
+      inspectObject({ kind: emptyPhase ? "flow-phase" : "flow", id });
+      return;
+    }
     const emptyRole = modelDraft.workflow?.roles.find((role) => !role.name.trim());
     if (emptyRole) {
       setError(`请填写流程岗位 ${emptyRole.id} 的名称。`);
@@ -614,8 +632,20 @@ export default function AirportPanel({ activeView, navigation, project, projectC
   }
 
   function inspectObject(object) {
-    inspectedTrigger.current = document.activeElement;
+    if (!document.activeElement?.closest(".airport-object-inspector")) inspectedTrigger.current = document.activeElement;
     setInspected(object);
+  }
+
+  async function editStage(edit) {
+    const revision = draftRevision.current;
+    const workflow = await api.previewAirportStage(tokens.model_development, model.workflow, edit);
+    if (revision !== draftRevision.current) throw new Error("草稿已更新，请重新确认阶段调整。");
+    changeModel({ ...model, workflow });
+    if (edit.action.startsWith("delete_")) {
+      closeInspector();
+    } else if (edit.action.startsWith("add_") || edit.action === "restore_step") {
+      setInspected({ kind: edit.action === "add_phase" ? "flow-phase" : "flow", id: edit.id });
+    }
   }
 
   function addManagementRole() {
@@ -685,10 +715,10 @@ export default function AirportPanel({ activeView, navigation, project, projectC
               <h1>机场建模助手</h1>
             </header>
             <div hidden={!canEditModel}>
-              <AirportAgent ref={modelAgent} role="model_development" token={tokens?.model_development} onWorkspaceChange={syncWorkspace} />
+              <AirportAgent ref={modelAgent} role="model_development" token={tokens?.model_development} phasesOnTop={phasesOnTop} onWorkspaceChange={syncWorkspace} />
             </div>
             <div hidden={!canConfigureRun}>
-              <AirportAgent role="experiment_analysis" token={tokens?.experiment_analysis}
+              <AirportAgent role="experiment_analysis" token={tokens?.experiment_analysis} phasesOnTop={phasesOnTop}
                 runId={runId} sampleIndex={sampleMatches ? sampleIndex : null} hasReplay={Boolean(result)} onWorkspaceChange={syncWorkspace} />
             </div>
           </aside>
@@ -711,15 +741,17 @@ export default function AirportPanel({ activeView, navigation, project, projectC
                 <div className="airport-model-main" role="tabpanel" id="airport-view-panel" aria-labelledby="airport-tab-model">
                   <ObjectTabs prefix="model" selected={modelSection} onSelect={(id) => { setInspected(null); setModelSection(id); }} />
                   <div role="tabpanel" id="airport-model-objects" aria-labelledby={`airport-model-${modelSection}`} tabIndex={0}>
-                    {modelSection === "logic" && <LogicView {...editProps} inspected={logicStep(inspected)}
+                    {modelSection === "logic" && <LogicView {...editProps} {...flowLayout} inspected={logicStep(inspected)}
                       selectedRole={inspected?.kind === "flow-role" ? inspected.id : inspected?.roleId}
+                      selectedPhase={inspected?.kind === "flow-phase" ? inspected.id : undefined}
                       onAdd={addManagementRole} onAddRole={addWorkflowRole} />}
                     {modelSection === "tasks" && <MissionPlanning {...editProps} />}
                     {["aircraft", "support", "jobs"].includes(modelSection) && <ModelObjects section={modelSection} {...editProps} />}
                   </div>
                   {inspected && (
-                    <ObjectInspector key={JSON.stringify([inspected.kind, inspected.id, inspected.roleId])} object={inspected} scenario={model}
+                    <ObjectInspector key={JSON.stringify([inspected.kind, inspected.id, inspected.roleId, inspected.phase, inspected.position])} object={inspected} scenario={model}
                       disabled={saving || running || draftStale} onChange={changeModel} onClose={closeInspector} onFill={fillObject}
+                      onStage={editStage} onSelect={inspectObject} phasesOnTop={phasesOnTop}
                       onApply={modelDraft && !draftStale ? saveModel : null} />
                   )}
                 </div>
@@ -754,7 +786,7 @@ export default function AirportPanel({ activeView, navigation, project, projectC
                       <ObjectTabs prefix="replay" selected={replaySection} onSelect={setReplaySection} />
                       <div role="tabpanel" id="airport-replay-objects" aria-labelledby={`airport-replay-${replaySection}`} tabIndex={0}>
                         {replaySection === "logic" ? (
-                          <LogicView scenario={activeRun.scenario} inspected={selected?.step} activeRoleIds={selected?.roleIds} snapshot={snapshot}
+                          <LogicView {...flowLayout} scenario={activeRun.scenario} inspected={selected?.step} activeRoleIds={selected?.roleIds} snapshot={snapshot}
                             taskId={traceTask} onTask={(id) => { setTraceTask(id); setSelected(null); }}
                             onSelect={(object) => {
                               const step = logicStep(object);
@@ -898,6 +930,7 @@ function SampleList({ samples, selected, onSelect }) {
 
 function EventList({ events, managementRoles, selected, onSelect, playbackTime, stepFilter, isBatch, flow, taskId }) {
   const nodes = new Map(flow?.nodes?.map((node) => [node.id, node]));
+  const owners = flow ? operationOwners(flow) : new Map();
   const edges = new Map(flow?.edges?.map((edge) => [edge.id, edge]));
   const shown = events.filter((event) => {
     if (!eventForTask(event, taskId)) return false;
@@ -917,14 +950,16 @@ function EventList({ events, managementRoles, selected, onSelect, playbackTime, 
         const edge = edges.get(event.data.edge_id);
         const [action, legacyStep] = detailsFor(event);
         const step = event.node_id ?? legacyStep;
-        const label = edge ? `${edge.source} → ${edge.target} · ${node.name}` :
+        const from = edge && (owners.get(edge.source) ?? edge.source);
+        const operation = event.data.operation_id && node.operations.find((op) => op.id === event.data.operation_id);
+        const label = edge ? `${from === step ? "" : from + " → "}${step} · ${node.name}` :
           event.event_type === "workflow_review" ? node.name : action;
         const summary = event.event_type === "workflow_review"
           ? [...Object.entries(event.data.results).map(([id, state]) =>
             `${id} ${({ completed: "完成", interrupted: "中断", expired: "超期" })[state] ?? state}`),
             `未恢复飞机 ${event.data.unfinished.join("、") || "无"}`].join(" · ")
           : describeEvent(event, managementRoles);
-        const details = [edge?.label || roles[event.data.actor], summary, event.data.job_id,
+        const details = [operation && `承接 ${operation.id} ${operation.name}`, edge?.label || roles[event.data.actor], summary, event.data.job_id,
           edge && event.data.minutes > 0 && `${event.data.minutes} 分钟`].filter(Boolean).join(" · ");
         return <li key={event.seq}><button type="button" className="airport-event" aria-pressed={selected?.seq === event.seq}
           data-future={event.time > playbackTime} onClick={() => onSelect(event, step)}>

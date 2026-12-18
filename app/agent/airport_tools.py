@@ -10,11 +10,12 @@ from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
 from app.airport.service import AirportWorkspace
-from app.airport.store import AirportBatchRecord, AirportRole, AirportRun, model_revision
+from app.airport.store import AirportBatchRecord, AirportRole, AirportRun, ModelConflict, model_revision
 from app.model import StrictModel
 from app.simulation.airport import AirportModel, AirportResult
 from app.simulation.management import AirportManagementRole
-from app.simulation.workflow import INSTANT, PORTS, PREFLIGHT
+from app.simulation.workflow import INSTANT, PORTS, PREFLIGHT, AirportWorkflow
+from app.simulation.workflow_edit import StageEdit, StageEditError, edit_stages
 
 TOOLS_BY_ROLE: dict[AirportRole, tuple[str, ...]] = {
     "model_development": ("get_airport_model", "update_airport_model"),
@@ -35,6 +36,7 @@ class EditModel(StrictModel):
         Literal["nodes", "edges", "roles", "lanes", "phases"], dict[str, dict[str, Any] | None]
     ] = Field(default_factory=dict)
     duty_changes: dict[str, dict[str, str | None]] = Field(default_factory=dict)
+    stage_edits: list[StageEdit] = Field(default_factory=list)
     add_management_roles: list[AirportManagementRole] = Field(default_factory=list)
     management_role_changes: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
@@ -88,10 +90,15 @@ def _patch_entities(entities: list[dict], changes: dict[str, dict[str, Any]], la
 
 
 def _edit_workflow(data: dict, request: EditModel) -> None:
-    if not (request.workflow_changes or request.duty_changes):
+    if not (request.workflow_changes or request.duty_changes or request.stage_edits):
         return
     if "workflow" in request.changes or not data["workflow"]:
         raise HTTPException(status_code=422, detail="局部编辑需要现有流程，且不能同时整组替换 workflow。")
+    if request.stage_edits:
+        try:
+            data["workflow"] = edit_stages(AirportWorkflow.model_validate(data["workflow"]), request.stage_edits).model_dump()
+        except StageEditError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     for group, changes in request.workflow_changes.items():
         items = {item["id"]: item for item in data["workflow"][group]}
         for key, patch in changes.items():
@@ -150,8 +157,19 @@ class AirportTools:
         return {
             "model": model, "revision": model_revision(model), "schema": AirportModel.model_json_schema(),
             "workflow_contract": {
+                "stages": (
+                    "顶层 stage_edits 按数组顺序执行，之后执行 workflow_changes 和 duty_changes。"
+                    "用 action、id 描述一次修改。add_phase/rename_phase/rename_step 传 name。"
+                    "add_step 传 name、phase、edge_id，选择执行交接线，原条件保留，minutes 默认 0。"
+                    "新增的 position 可省略，默认末尾。move_phase 传 position，move_step 传 phase、position。"
+                    "position 是移动完成后从 1 开始的显示位置，移动不改变执行顺序，执行以 edges 为准。"
+                    "delete_phase 有小阶段或岗位事项时须指定 move_to 承接阶段。delete_step 删除该小阶段的分工，"
+                    "单出口且未承接其他动作的 step 自动接续，其他小阶段须指定 move_to 承接目标。"
+                    "被承接的动作在 operations 内继续执行且原连线保留，restore_step 传该动作 id、phase 可重新拆出。"
+                ),
                 "duties": (
-                    "横向岗位列按 roles 排列，纵向按 phases 分组，每个 node 是一个小阶段，按 row 升序，同序按数组顺序。"
+                    "岗位按 roles 排列，阶段按 phases 排列。每个 node 是一个小阶段，同阶段按 row 升序，同序按数组顺序。"
+                    "行列可对调，按当前画布方向理解位置，引用岗位和小阶段时使用编号。"
                     "workflow_changes.roles 修改岗位 name 和 responsibility。仅修改交叉格时用顶层 duty_changes，"
                     "按小阶段编号、岗位编号指定职责文字，null 清空单格。删除岗位时须同时清空它的全部分工。"
                 ),
@@ -169,10 +187,15 @@ class AirportTools:
         }
 
     async def update_model(self, request: EditModel) -> dict[str, Any]:
-        if not (request.changes or request.workflow_changes or request.duty_changes or request.task_changes or request.aircraft_changes
+        if not (request.changes or request.workflow_changes or request.stage_edits or request.duty_changes
+                or request.task_changes or request.aircraft_changes
                 or request.add_management_roles or request.management_role_changes):
             raise HTTPException(status_code=422, detail="请提供需要修改的模型参数。")
         model, _, _ = await run_in_threadpool(self.workspace.store.settings, self.workspace.id)
+        # Resolve structural IDs against the version the assistant read. The
+        # store still checks for concurrent writes in its commit transaction.
+        if model_revision(model) != request.revision:
+            raise ModelConflict("模型已更新，请重新读取后再应用修改。")
         data = {**model.model_dump(), **request.changes}
         for key, changes, label in (
             ("tasks", request.task_changes, "任务"), ("aircraft", request.aircraft_changes, "飞机"),
