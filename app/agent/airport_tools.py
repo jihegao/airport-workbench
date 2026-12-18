@@ -13,6 +13,7 @@ from app.airport.service import AirportWorkspace
 from app.airport.store import AirportBatchRecord, AirportRole, AirportRun, model_revision
 from app.model import StrictModel
 from app.simulation.airport import AirportModel, AirportResult
+from app.simulation.management import AirportManagementRole
 
 TOOLS_BY_ROLE: dict[AirportRole, tuple[str, ...]] = {
     "model_development": ("get_airport_model", "update_airport_model"),
@@ -29,6 +30,8 @@ class EditModel(StrictModel):
     changes: dict[str, Any] = Field(default_factory=dict)
     task_changes: dict[str, dict[str, Any]] = Field(default_factory=dict)
     aircraft_changes: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    add_management_roles: list[AirportManagementRole] = Field(default_factory=list)
+    management_role_changes: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
 class ConfigureExperiment(StrictModel):
@@ -106,18 +109,24 @@ class AirportTools:
         return {"model": model, "revision": model_revision(model), "schema": AirportModel.model_json_schema()}
 
     async def update_model(self, request: EditModel) -> dict[str, Any]:
-        if not (request.changes or request.task_changes or request.aircraft_changes):
+        if not (request.changes or request.task_changes or request.aircraft_changes
+                or request.add_management_roles or request.management_role_changes):
             raise HTTPException(status_code=422, detail="请提供需要修改的模型参数。")
         model, _, _ = await run_in_threadpool(self.workspace.store.settings, self.workspace.id)
         data = {**model.model_dump(), **request.changes}
         for key, changes, label in (
             ("tasks", request.task_changes, "任务"), ("aircraft", request.aircraft_changes, "飞机"),
+            ("management_roles", request.management_role_changes, "管理岗位"),
         ):
             if not changes:
                 continue
             if key in request.changes:
                 raise HTTPException(status_code=422, detail=f"同一次修改中，{label}只能整组替换或按编号修改。")
             _patch_entities(data[key], changes, label)
+        if request.add_management_roles:
+            if "management_roles" in request.changes:
+                raise HTTPException(status_code=422, detail="同一次修改中，管理岗位只能整组替换或追加。")
+            data["management_roles"].extend(role.model_dump() for role in request.add_management_roles)
         updated = AirportModel.model_validate(data)
         await self.workspace.apply_model(updated, request.revision)
         return {"model": updated, "revision": model_revision(updated)}

@@ -90,6 +90,7 @@
 .airport-legend {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 16px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--line);
@@ -110,6 +111,142 @@
 
 .airport-legend i.is-data {
   border-top-style: dashed;
+}
+
+.airport-legend .button {
+  margin-inline-start: auto;
+  color: #244d9b;
+  font-size: 12px;
+}
+
+.airport-management-lanes {
+  container-type: inline-size;
+}
+
+.airport-management-lane {
+  display: grid;
+  grid-template-columns: 25% 1fr;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  text-align: start;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.airport-management-lane:hover {
+  background: #f8faff;
+}
+
+.airport-management-lane:focus-visible,
+.airport-management-lane[aria-pressed="true"] {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.airport-role-description {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  padding: 12px 16px;
+  border-inline-end: 1px solid var(--line);
+  color: #415674;
+  background: #edf2fc;
+  white-space: pre-wrap;
+}
+
+.airport-role-description strong {
+  font-size: 14px;
+  color: #244d9b;
+}
+
+.airport-management-lane:hover .airport-role-description strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.airport-role-rules {
+  display: grid;
+  align-content: center;
+  padding-inline: 14px;
+}
+
+.airport-rule {
+  display: grid;
+  grid-template-columns: 1fr 6% 1.25fr 6% 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 0;
+  text-align: center;
+}
+
+.airport-rule + .airport-rule {
+  border-top: 1px solid var(--line);
+}
+
+.airport-rule-arrow {
+  width: 100%;
+  max-width: 36px;
+  justify-self: center;
+  color: var(--muted);
+}
+
+.airport-rule-mechanism {
+  padding: 5px 8px;
+  border: 1px solid #cddaf5;
+  border-radius: 7px;
+  background: #f1f5ff;
+}
+
+.airport-rule span span {
+  display: block;
+  font-size: 12px;
+  color: #425b7a;
+  font-variant-numeric: tabular-nums;
+}
+
+.airport-rule-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.airport-rule-inputs {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 8px;
+}
+
+@container (max-width: 630px) {
+  .airport-management-lane {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .airport-role-description {
+    border-inline-end: 0;
+    padding: 10px 12px;
+  }
+
+  .airport-role-rules { padding-inline: 8px; }
+  .airport-rule { gap: 4px; font-size: 12px; }
+  .airport-rule-mechanism { padding-inline: 2px; }
+}
+
+.airport-object-inspector .airport-role-issue {
+  color: #92440d;
+}
+
+.airport-inspector-fields textarea {
+  min-width: 0;
+  resize: vertical;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--ink);
+  line-height: 1.5;
 }
 
 .airport-diagram-scroll {
@@ -1075,6 +1212,7 @@
 .airport-model-objects,
 .airport-simulation-layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
 }
@@ -1220,6 +1358,7 @@
 .airport-object-inspector p {
   margin: 5px 0 0;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .airport-inspector-body {

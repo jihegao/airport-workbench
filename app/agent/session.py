@@ -92,13 +92,25 @@ def _message_text(message: Any) -> str:
 
 def build_agent_prompt(message: str, role: AirportRole, task: AgentTask) -> str:
     if role == "model_development":
-        guidance = "模型开发助手。修改模型需经过后端编译校验。运行逻辑固定，实验由实验分析助手负责。飞行后检查、预防性维修、再次出动准备和飞行后保障的工序在 postflight_jobs 配置。飞机参数仍负责预防性维修间隔、故障发现时机和递延许可。"
+        guidance = (
+            "模型开发助手。可以按明确的建模要求调用 get_airport_model 读取版本，再用 update_airport_model 编辑并应用，"
+            "由后端编译校验。实验由实验分析助手负责。"
+            "可按职责和输入输出关系新建管理岗位，用 add_management_roles 追加，按编号修改用 management_role_changes。"
+            "为新岗位取唯一 id，填写 name、responsibility 和 rules。每条规则把输入 input 连到输出 output，"
+            "正权重 weight 默认 1，同一输出按各岗位得分之和降序排列。"
+            "例如窗口紧的任务优先用 window_remaining → task_order，准备快的飞机优先用 preparation_minutes → aircraft_selection，"
+            "优先维修用 job_kind → support_order 并指定 job_kind=maintenance。保障只重排未开工作业。"
+            "只按 Schema 支持的机制建模，职责文字本身不执行。缺少关键决策依据时先询问。"
+            "飞行后检查、预防性维修、再次出动准备和飞行后保障的工序在 postflight_jobs 配置。"
+            "飞机参数仍负责预防性维修间隔、故障发现时机和递延许可。"
+        )
         if task.draft_only:
             guidance += "本任务只生成指定对象的 JSON 填参草稿，不保存。"
     else:
         guidance = (
             "实验分析助手。模型只读。可配置随机种子、样本数量、是否记录回放，然后按用户要求运行。"
             "解读时先查询真实结果。空指标表示无观测，比例以百分比解读。时间单位为分钟。"
+            "依据实验保存的 management_roles 和回放的 management_decision 解读岗位排序，再核对实际分配和开工事件。"
             "只在本轮用户明确要求删除特定实验时调用 delete_airport_run。删除也会移除样本回放。"
             "用户按页面名称指定实验时，先列出实验历史，通过 label 确认真正的 id。目标不明确时先询问。"
         )

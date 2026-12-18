@@ -3,6 +3,23 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const none = Type.Object({});
 const fields = Type.Record(Type.String(), Type.Unknown());
+const managementRole = Type.Object({
+  id: Type.String({ minLength: 1 }),
+  name: Type.String({ minLength: 1 }),
+  responsibility: Type.String({ minLength: 1 }),
+  enabled: Type.Optional(Type.Boolean()),
+  rules: Type.Array(Type.Object({
+    output: Type.String({ enum: ["task_order", "aircraft_selection", "support_order"] }),
+    input: Type.String({
+      description: "任务排序可用 task_priority、window_remaining、waiting_minutes。选机可用 preparation_minutes、sorties。保障排序可用 job_kind、job_minutes、waiting_minutes、task_priority。",
+    }),
+    weight: Type.Optional(Type.Number({ exclusiveMinimum: 0, description: "正权重，默认 1" })),
+    job_kind: Type.Optional(Type.String({
+      description: "仅按作业类别加分时指定",
+      enum: ["support", "check", "preventive", "turnaround", "servicing", "maintenance"],
+    })),
+  }), { minItems: 1 }),
+});
 const emptyTools = [
   ["get_airport_model", "读取当前已应用机场模型、版本和字段 Schema。"],
   ["get_airport_experiment", "读取当前保存的批量仿真实验设置。"],
@@ -45,12 +62,14 @@ export default function airportTools(pi: ExtensionAPI) {
   pi.registerTool({
     name: "update_airport_model",
     label: "修改机场模型",
-    description: "保存用户明确要求的模型修改。先读取当前版本。changes 仅替换指定顶层字段；也可按编号修改现有任务或飞机的指定字段。整组新增或移除通过替换对应列表。运行规则固定。",
+    description: "编辑并应用用户明确要求的模型修改，先读取当前版本。用 add_management_roles 新建管理岗位泳道，用 management_role_changes 按编号修改职责、启停或整组 rules。任务和飞机也支持按编号修改。changes 替换指定顶层字段，移除对象时保留列表其余成员。",
     parameters: Type.Object({
       revision: Type.String({ minLength: 64, maxLength: 64 }),
       changes: Type.Optional(fields),
       task_changes: Type.Optional(Type.Record(Type.String(), fields)),
       aircraft_changes: Type.Optional(Type.Record(Type.String(), fields)),
+      add_management_roles: Type.Optional(Type.Array(managementRole)),
+      management_role_changes: Type.Optional(Type.Record(Type.String(), fields)),
     }),
     execute: (_callId, params, signal) => call("update_airport_model", params, signal),
   });

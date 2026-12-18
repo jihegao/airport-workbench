@@ -1,4 +1,5 @@
 import { capabilityName, postflightWork, supportName } from "./AirportPlanning";
+import { managementStep } from "./AirportManagement";
 
 const taskStates = {
   not_arrived: "未到达", waiting_aircraft: "等待飞机", assigned: "已分配", flying: "执行中",
@@ -203,6 +204,7 @@ const recordedFlow = {
   waiting_for_aircraft: [["wait-aircraft"], ["assign"]],
   aircraft_assigned: [["fleet", "lock", "requirements", "aircraft-requirements"], ["assign", "fleet", "lock"]],
   support_plan_created: [["crew-state", "plan"], ["requirements", "aircraft-requirements", "crew-state", "plan"]],
+  support_plan_rejected: [["crew-state", "plan"], ["crew-state", "plan"]],
   waiting_for_crew: [["wait-crew"], []],
   crew_started: [["work"], []],
   support_completed: [["feedback", "ready"], ["work", "feedback", "ready"]],
@@ -221,6 +223,9 @@ const recordedFlow = {
 function accumulateBlockCounts(counts, event, isBatch) {
   const data = event.data ?? {};
   let [entries, exits] = recordedFlow[event.event_type] ?? [[], []];
+  if (!isBatch && event.event_type === "management_decision") {
+    entries = exits = data.role_ids.map(managementStep);
+  }
   if (event.event_type === "aircraft_unbound" && data.reason === "task_completed") {
     entries = [];
     exits = [];

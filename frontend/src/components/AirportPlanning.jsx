@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ManagementFields, managementIssue, postflightWork } from "./AirportManagement";
 import { NumberField, SelectField } from "./AirportProperties";
 
 export function capabilityName(value) {
@@ -13,12 +14,7 @@ export function supportName(value) {
   return value.replaceAll("_", " ");
 }
 
-export const postflightWork = {
-  check: "飞行后检查",
-  preventive: "预防性维修",
-  turnaround: "再次出动准备",
-  servicing: "飞行后保障",
-};
+export { postflightWork };
 
 function newWorkStep(name = "新步骤") {
   return { name, minutes: 1, personnel: 1, resources: {} };
@@ -59,6 +55,10 @@ function jobSteps(scenario, id) {
 }
 
 export function objectParameters(scenario, { kind, id }) {
+  if (kind === "management") {
+    const { id: _, ...params } = scenario.management_roles.find((role) => role.id === id);
+    return params;
+  }
   if (kind === "task") {
     const { id: _, ...params } = scenario.tasks.find((task) => task.id === id);
     return params;
@@ -83,6 +83,10 @@ export function objectParameters(scenario, { kind, id }) {
 }
 
 export function updateObject(scenario, { kind, id }, parameters) {
+  if (kind === "management") return {
+    ...scenario,
+    management_roles: scenario.management_roles.map((role) => role.id === id ? { ...parameters, id } : role),
+  };
   if (kind === "task") return {
     ...scenario,
     tasks: scenario.tasks.map((task) => task.id === id ? { ...parameters, id } : task),
@@ -433,13 +437,17 @@ export function ObjectInspector({ object, scenario, disabled, onChange, onClose,
     }}>
       <header>
         <div>
-          <h2 id="airport-inspector-title">属性与参数</h2>
-          <p>{object.label}</p>
+          <h2 id="airport-inspector-title">{kind === "management" ? "管理岗位" : "属性与参数"}</h2>
+          <p>{kind === "management" ? id : object.label}</p>
         </div>
         <button ref={close} type="button" className="button compact" onClick={onClose}>关闭</button>
       </header>
       <div className="airport-inspector-body">
         <fieldset disabled={locked} className="airport-permission-group airport-inspector-fields">
+          {kind === "management" && <ManagementFields params={params} onChange={edit} onRemove={() => {
+            onChange({ ...scenario, management_roles: scenario.management_roles.filter((role) => role.id !== id) });
+            onClose();
+          }} />}
           {kind === "task" && <>
             {taskNumberFields.map(([key, label, min]) => (
               <NumberField key={key} label={label} min={min} value={params[key]} onChange={(value) => edit({ [key]: value })} />
@@ -490,12 +498,13 @@ export function ObjectInspector({ object, scenario, disabled, onChange, onClose,
             <ResourceDemand values={params.repair_resources} capacity={scenario.resource_capacity ?? {}}
               onChange={(repair_resources) => edit({ repair_resources })} />
           </>}
-          {kind === "logic" && <p>{object.detail}。此流程块及连线由已编译的机场运行规则定义，为只读。可通过各对象的属性调整规则所使用的参数。</p>}
+          {kind === "logic" && <p>{object.detail}。基础流程由仿真器执行。可在泳道图中新增或编辑管理岗位，调整任务排序、选机和保障排程。</p>}
         </fieldset>
         {params && <form className="airport-autofill" onSubmit={fill}>
           <label className="airport-field">填写要求
             <textarea rows="3" value={instruction} disabled={locked}
-              placeholder="例如：时长改为 5 分，出动 2 架" onChange={(event) => setInstruction(event.target.value)} />
+              placeholder={kind === "management" ? "例如，让窗口更近的任务优先，权重为 2" : "例如：时长改为 5 分，出动 2 架"}
+              onChange={(event) => setInstruction(event.target.value)} />
           </label>
           <button type="submit" className="button primary compact" disabled={locked || !instruction.trim()}>
             {filling ? "正在填参…" : "让建模助手填参"}
@@ -504,7 +513,7 @@ export function ObjectInspector({ object, scenario, disabled, onChange, onClose,
         </form>}
       </div>
       {params && onApply && <footer>
-        <button type="button" className="button primary compact" disabled={locked} onClick={onApply}>应用草稿</button>
+        <button type="button" className="button primary compact" disabled={locked || (kind === "management" && Boolean(managementIssue(params)))} onClick={onApply}>应用草稿</button>
       </footer>}
     </aside>
   );

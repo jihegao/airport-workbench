@@ -6,14 +6,16 @@ from argparse import ArgumentParser
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
+from math import isfinite
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypeVar
 
 from pydantic import Field, NonNegativeFloat, NonNegativeInt, PositiveFloat, PositiveInt, model_validator
 
 from app.model import StrictModel
 from app.simulation.errors import SimulationRuntimeError
 from app.simulation.event_queue import EventQueue
+from app.simulation.management import AirportManagementRole, Decision, JobKind, ManagementRule, PostflightJob
 from app.simulation.models import SimulationEvent
 
 MAX_EVENTS = 1_000_000
@@ -26,7 +28,7 @@ AircraftState = Literal[
 TaskState = Literal[
     "not_arrived", "waiting_aircraft", "assigned", "flying", "completed", "expired", "interrupted"
 ]
-PostflightJob = Literal["check", "preventive", "turnaround", "servicing"]
+Candidate = TypeVar("Candidate")
 
 
 class AirportReliability(StrictModel):
@@ -107,6 +109,7 @@ class AirportModel(StrictModel):
     resource_capacity: dict[Identifier, NonNegativeInt] = Field(default_factory=dict)
     repair_personnel: NonNegativeInt = 1
     repair_resources: dict[Identifier, PositiveInt] = Field(default_factory=dict)
+    management_roles: list[AirportManagementRole] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_model_references(self) -> AirportModel:
@@ -115,6 +118,8 @@ class AirportModel(StrictModel):
             raise ValueError("飞机编号重复")
         if len({item.id for item in self.tasks}) != len(self.tasks):
             raise ValueError("任务编号重复")
+        if len({role.id for role in self.management_roles}) != len(self.management_roles):
+            raise ValueError("管理岗位编号重复")
         for task in self.tasks:
             if task.arrival >= task.dispatch_window_end:
                 raise ValueError(f"任务 {task.id} 的到达时间或派飞窗口无效")
@@ -169,6 +174,7 @@ class _Aircraft:
     state: AircraftState = "available"
     healthy: bool = True
     task: _Task | None = None
+    sorties: int = 0
 
 
 @dataclass(eq=False)
@@ -176,6 +182,7 @@ class _Allocation:
     aircraft: _Aircraft
     plan: _CrewJob | None = None
     ready: bool = False
+    deferred_job: _CrewJob | None = None
 
 
 @dataclass
@@ -205,19 +212,17 @@ class _CrewJob:
         return self.starts + self.duration
 
     @property
-    def kind(self) -> str:
+    def kind(self) -> JobKind:
         return self.postflight_kind or ("support" if self.task is not None else "maintenance")
 
 
 class _TaskController:
-    def select_aircraft(self, task: _Task, fleet: list[_Aircraft]) -> list[_Aircraft]:
-        needed = task.spec.aircraft_count - len(task.allocations)
-        candidates = [
+    def eligible_aircraft(self, task: _Task, fleet: list[_Aircraft]) -> list[_Aircraft]:
+        return [
             aircraft for aircraft in fleet
             if aircraft.healthy and aircraft.state == "available"
             and task.spec.capability in aircraft.spec.preparation_minutes
         ]
-        return candidates[:needed] if len(candidates) >= needed else []
 
     def can_dispatch(self, task: _Task, now: float) -> bool:
         return (
@@ -233,7 +238,8 @@ class _TaskController:
 
 
 class _SupportController:
-    def __init__(self) -> None:
+    def __init__(self, managed: bool) -> None:
+        self.managed = managed
         self.active: _CrewJob | None = None
         self.pending: list[_CrewJob] = []
         self.sequence = 0
@@ -251,15 +257,24 @@ class _SupportController:
         return job
 
     def plan_support(
-        self, now: float, task: _Task, aircraft: _Aircraft, base_minutes: int
+        self, now: float, task: _Task, allocation: _Allocation, base_minutes: int
     ) -> _CrewJob | None:
+        aircraft = allocation.aircraft
         duration = base_minutes + aircraft.spec.preparation_minutes[task.spec.capability]
-        if self.next_free(now) + duration >= task.spec.dispatch_window_end:
+        # A managed request may move ahead of pending work. Only active work is fixed.
+        earliest = self.active.ends if self.active is not None else now
+        start = earliest if self.managed else self.next_free(now)
+        if start + duration >= task.spec.dispatch_window_end:
             return None
+        if allocation.deferred_job is not None:
+            self.pending.append(allocation.deferred_job)
+            return allocation.deferred_job
         return self.reserve(now, aircraft, task, duration)
 
     def cancel(self, job: _CrewJob, now: float) -> list[tuple[_CrewJob, float]]:
         self.pending.remove(job)
+        if self.managed:
+            return []  # Recompute once, together with new requests at this time.
         starts = self.active.ends if self.active is not None else now
         changes = []
         for pending in self.pending:
@@ -285,8 +300,15 @@ class _AirportRuntime:
             _Task(item)
             for item in sorted(scenario.tasks, key=lambda item: (-item.priority, item.arrival, item.id))
         ]
+        self.rules: dict[Decision, list[tuple[str, ManagementRule]]] = {}
+        for role in scenario.management_roles:
+            if role.enabled:
+                for rule in role.rules:
+                    self.rules.setdefault(rule.output, []).append((role.id, rule))
         self.task_controller = _TaskController()
-        self.support_controller = _SupportController()
+        self.support_controller = _SupportController("support_order" in self.rules)
+        self.new_plans: dict[_CrewJob, tuple[str, dict[str, Any]]] = {}
+        self.pending_removed = False
         self.queue = EventQueue[Callable[[], None]]()
         self.events: list[SimulationEvent] = []
         self.now: float = 0
@@ -298,7 +320,10 @@ class _AirportRuntime:
             self.queue.push(task.spec.dispatch_window_end, partial(self._expire, task))
         for self.now, handle in self.queue.through(self.scenario.end, MAX_EVENTS):
             handle()
-            self._settle()
+            # Rank simultaneous arrivals and releases together. Preserve the original
+            # event-by-event process for models without enabled positions.
+            if not self.rules or not self.queue.has_event_at(self.now):
+                self._settle()
         active = self.support_controller.active
         return AirportResult(
             end=self.scenario.end,
@@ -332,15 +357,71 @@ class _AirportRuntime:
         task.state = "waiting_aircraft"
         self._emit("task_arrived", "task_table", task.spec.id, capability=task.spec.capability)
 
+    def _rank(
+        self, output: Decision, candidates: list[Candidate], inputs: Callable[[Candidate], dict[str, Any]],
+        *, task_id: str | None = None,
+    ) -> list[Candidate]:
+        rules = self.rules.get(output)
+        if not rules or not candidates:
+            return candidates
+        ranked = []
+        for item in candidates:
+            values = inputs(item)
+            try:
+                score = sum(rule.score(values) for _, rule in rules)
+                if not isfinite(score):
+                    raise OverflowError
+            except OverflowError as exc:
+                raise SimulationRuntimeError(
+                    "management_score_overflow", f"管理岗位 {output} 的得分超出数值范围，请减小权重或输入值",
+                ) from exc
+            ranked.append((item, {**values, "score": score}))
+        # Stable ties retain normal task priority, fleet ID or queue order.
+        ranked.sort(key=lambda pair: pair[1]["score"], reverse=True)
+        self._emit(
+            "management_decision", "management", task_id or output, output=output,
+            role_ids=list(dict.fromkeys(role_id for role_id, _ in rules)),
+            ranking=[values for _, values in ranked],
+        )
+        return [item for item, _ in ranked]
+
     def _settle(self) -> None:
-        for task in self.tasks:
+        tasks = self.tasks
+        if "task_order" in self.rules:
+            waiting = []
+            for task in tasks:
+                if task.state != "waiting_aircraft" or self.now >= task.spec.dispatch_window_end:
+                    continue
+                eligible = self.task_controller.eligible_aircraft(task, self.fleet)
+                if len(eligible) + len(task.allocations) < task.spec.aircraft_count:
+                    self._wait_for_aircraft(task)
+                else:
+                    waiting.append(task)
+            ordered = self._rank("task_order", waiting, lambda task: {
+                "id": task.spec.id, "task_priority": task.spec.priority,
+                "window_remaining": task.spec.dispatch_window_end - self.now,
+                "waiting_minutes": self.now - task.spec.arrival,
+            })
+            tasks = [task for task in tasks if task.state == "assigned"] + ordered
+        deferred = []
+        for task in tasks:
             if task.state == "waiting_aircraft" and self.now < task.spec.dispatch_window_end:
                 self._assign(task)
             if task.state == "assigned":
                 for allocation in task.allocations.values():
                     if not allocation.ready and allocation.plan is None:
-                        self._plan_support(task, allocation)
+                        if allocation.deferred_job is None:
+                            self._plan_support(task, allocation)
+                        else:
+                            deferred.append((task, allocation))
 
+        if self.support_controller.managed:
+            # Only a change to queue membership can free an earlier slot.
+            if self.new_plans or self.pending_removed:
+                for task, allocation in deferred:
+                    self._plan_support(task, allocation)
+            self.pending_removed = False
+            self._schedule_pending()
         job = self.support_controller.start_next()
         if job is None:
             return
@@ -384,20 +465,28 @@ class _AirportRuntime:
         if allocation is not None and allocation.plan is job:
             self._job_event(event_type, "support_system", job, step_number=number, step_name=step.name)
 
+    def _wait_for_aircraft(self, task: _Task) -> None:
+        if task.aircraft_wait_since is None:
+            task.aircraft_wait_since = self.now
+            self._emit(
+                "waiting_for_aircraft", "task_controller", task.spec.id,
+                fleet={
+                    item.spec.id: {"healthy": item.healthy, "state": item.state}
+                    for item in self.fleet
+                },
+            )
+
     def _assign(self, task: _Task) -> None:
-        selected = self.task_controller.select_aircraft(task, self.fleet)
-        if not selected:
-            if task.aircraft_wait_since is None:
-                task.aircraft_wait_since = self.now
-                self._emit(
-                    "waiting_for_aircraft", "task_controller", task.spec.id,
-                    fleet={
-                        item.spec.id: {"healthy": item.healthy, "state": item.state}
-                        for item in self.fleet
-                    },
-                )
+        needed = task.spec.aircraft_count - len(task.allocations)
+        candidates = self.task_controller.eligible_aircraft(task, self.fleet)
+        if len(candidates) < needed:
+            self._wait_for_aircraft(task)
             return
 
+        selected = self._rank("aircraft_selection", candidates, lambda aircraft: {
+            "id": aircraft.spec.id, "preparation_minutes": aircraft.spec.preparation_minutes[task.spec.capability],
+            "sorties": aircraft.sorties,
+        }, task_id=task.spec.id)[:needed]
         task.state = "assigned"
         task.assignments += 1
         wait = 0 if task.aircraft_wait_since is None else self.now - task.aircraft_wait_since
@@ -416,19 +505,65 @@ class _AirportRuntime:
         aircraft = allocation.aircraft
         base = self.scenario.support_minutes[task.spec.support_requirement]
         active = self.support_controller.active
-        job = self.support_controller.plan_support(self.now, task, aircraft, base)
+        job = self.support_controller.plan_support(self.now, task, allocation, base)
         if job is None:
             return None
         allocation.plan = job
-        self._job_event(
-            "support_plan_created", "support_controller", job,
+        self._queue_plan(
+            "support_plan_created", job,
             support_requirement=task.spec.support_requirement, base_minutes=base,
             aircraft_preparation_minutes=aircraft.spec.preparation_minutes[task.spec.capability],
             active_job_id=active.id if active is not None else None,
         )
-        if job.starts > self.now:
-            self._job_event("waiting_for_crew", "support_controller", job)
         return job
+
+    def _queue_plan(self, event_type: str, job: _CrewJob, **data: Any) -> None:
+        if self.support_controller.managed:
+            self.new_plans[job] = (event_type, data)
+        else:
+            self._publish_plan(event_type, job, data)
+
+    def _publish_plan(self, event_type: str, job: _CrewJob, data: dict[str, Any]) -> None:
+        self._job_event(event_type, "support_controller", job, **data)
+        if job.task is not None and job.starts > self.now:
+            self._job_event("waiting_for_crew", "support_controller", job)
+
+    def _schedule_pending(self) -> None:
+        crew = self.support_controller
+        pending = crew.pending
+        if self.new_plans:
+            pending = self._rank("support_order", pending, lambda job: {
+                "id": job.id, "aircraft_id": job.aircraft.spec.id,
+                "job_kind": job.kind, "job_minutes": job.duration, "waiting_minutes": self.now - job.requested,
+                "task_id": job.task.spec.id if job.task else None,
+                "task_priority": job.task.spec.priority if job.task else 0,
+            })
+        start = crew.active.ends if crew.active is not None else self.now
+        crew.pending = []
+        for job in pending:
+            plan = self.new_plans.get(job)
+            if job.task is not None and start + job.duration >= job.task.spec.dispatch_window_end:
+                allocation = job.task.allocations[job.aircraft.spec.id]
+                allocation.plan = None
+                if plan is None:
+                    self._job_event("support_plan_cancelled", "support_controller", job, reason="window_after_reorder")
+                elif allocation.deferred_job is None:
+                    job.starts = start
+                    self._job_event("support_plan_rejected", "support_controller", job,
+                                    reason="window_after_reorder", deadline=job.task.spec.dispatch_window_end)
+                allocation.deferred_job = job
+                continue
+            previous = job.starts
+            job.starts = start
+            crew.pending.append(job)
+            start = job.ends
+            if plan is not None:
+                if job.task is not None:
+                    job.task.allocations[job.aircraft.spec.id].deferred_job = None
+                self._publish_plan(plan[0], job, plan[1])
+            elif previous != job.starts:
+                self._job_event("crew_plan_adjusted", "support_controller", job, previous_start=previous)
+        self.new_plans.clear()
 
     def _unbind(self, task: _Task, aircraft: _Aircraft, reason: str) -> None:
         allocation = task.allocations.pop(aircraft.spec.id)
@@ -438,6 +573,7 @@ class _AirportRuntime:
                 self._job_event("support_plan_invalidated", "support_controller", job, reason=reason)
             else:
                 changes = self.support_controller.cancel(job, self.now)
+                self.pending_removed = self.support_controller.managed
                 self._job_event("support_plan_cancelled", "support_controller", job, reason=reason)
                 for updated, previous in changes:
                     self._job_event(
@@ -471,7 +607,7 @@ class _AirportRuntime:
             self.now, aircraft, None, fault.repair_minutes + fault.inspection_minutes
         )
         job.repair_minutes = fault.repair_minutes
-        self._job_event("maintenance_planned", "support_controller", job)
+        self._queue_plan("maintenance_planned", job)
 
     def _finish_repair(self, job: _CrewJob) -> None:
         job.aircraft.state = "inspecting"
@@ -517,6 +653,7 @@ class _AirportRuntime:
         task.state = "flying"
         for allocation in task.allocations.values():
             allocation.aircraft.state = "flying"
+            allocation.aircraft.sorties += 1
         self._emit("task_dispatched", "task_controller", task.spec.id, **self._mission_aircraft(task))
         self.queue.push(self.now + task.spec.flight_minutes, partial(self._finish_task, task))
 

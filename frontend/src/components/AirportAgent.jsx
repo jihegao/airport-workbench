@@ -8,7 +8,7 @@ const assistantProfiles = {
     title: "模型开发助手",
     action: "解释模型",
     prompt: "请检查机场运行模型，解释泳道协作与参数关系，并给出可由建模人员确认的模型修改建议。",
-    placeholder: "例如：把 PATROL 的飞行时长改为 5 分钟",
+    placeholder: "例如，新增调度岗并应用，优先窗口近的任务和准备快的飞机",
   },
   experiment_analysis: {
     title: "实验分析助手",

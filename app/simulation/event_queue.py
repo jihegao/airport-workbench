@@ -17,6 +17,9 @@ class EventQueue(Generic[Event]):
     def __bool__(self) -> bool:
         return bool(self._entries)
 
+    def has_event_at(self, time: float) -> bool:
+        return bool(self._entries) and self._entries[0][0] == time
+
     def push(self, time: float, event: Event) -> None:
         heappush(self._entries, (time, self._order, event))
         self._order += 1

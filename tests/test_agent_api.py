@@ -144,6 +144,63 @@ def test_tool_access_is_bound_to_session_workspace_and_role(setup):
     assert http.post("/api/airport/batches", headers=modeler.headers, json={}).status_code == 403
 
 
+def test_pi_management_roles_edit_only_the_current_model_and_replay_uses_saved_rules(setup):
+    http, manager, settings, tokens = setup
+    modeler = Assistant(http, manager, tokens["model_development"])
+    analyst = Assistant(http, manager, tokens["experiment_analysis"])
+    position = {
+        "id": "M1", "name": "值班调度", "responsibility": "优先处理临近派飞窗口的任务并减少准备时间",
+        "rules": [
+            {"input": "window_remaining", "output": "task_order"},
+            {"input": "preparation_minutes", "output": "aircraft_selection", "weight": 2},
+            {"input": "job_kind", "output": "support_order", "job_kind": "check", "weight": 3},
+        ],
+    }
+    assert modeler.message({"message": "新建值班调度岗并应用"}).status_code == 202
+    assert "add_management_roles" in modeler.pi.prompt_text
+    initial = modeler.tool("get_airport_model")
+    assert initial["model"]["management_roles"] == []
+    assert "management_roles" in initial["schema"]["properties"]
+    add = {"revision": initial["revision"], "add_management_roles": [position]}
+    assert analyst.message({"message": "读取管理岗位和运行结果"}).status_code == 202
+    analyst.tool("update_airport_model", **add, status=403)
+    modeler.tool("update_airport_model", **add, changes={"management_roles": []}, status=422)
+    applied = modeler.tool("update_airport_model", **add)
+    saved = applied["model"]["management_roles"]
+    assert saved[0]["name"] == "值班调度" and saved[0]["enabled"]
+    assert applied["model"]["tasks"] == initial["model"]["tasks"]
+    assert applied["model"]["aircraft"] == initial["model"]["aircraft"]
+    assert [e["data"]["revision"] for e in modeler.session.events if e["type"] == "airport_model_applied"] == [
+        applied["revision"],
+    ]
+    revision = applied["revision"]
+    modeler.tool("update_airport_model", revision=revision, add_management_roles=[position], status=422)
+    for changes in ({"M2": {"name": "未知"}}, {"M1": {"id": "M2"}}, {"M1": {"rules": []}}):
+        modeler.tool("update_airport_model", revision=revision, management_role_changes=changes, status=422)
+    disable = {"management_role_changes": {"M1": {"enabled": False}}}
+    modeler.tool("update_airport_model", revision=initial["revision"], **disable, status=409)
+    assert analyst.tool("get_airport_model")["revision"] == revision
+    analyst.tool("configure_airport_experiment", changes={"record_replay": True})
+    batch = analyst.tool("run_airport_simulation")
+    modeler.settle("已应用")
+    assert modeler.message({"message": "停用", "airport_display_message": "填参"}).status_code == 202
+    modeler.tool("update_airport_model", revision=revision, **disable, status=403)
+    modeler.settle("草稿")
+    assert modeler.message({"message": "停用值班调度岗"}).status_code == 202
+    edited = modeler.tool("update_airport_model", revision=revision, **disable)
+    assert edited["model"]["management_roles"] == [{**saved[0], "enabled": False}]
+    result = analyst.tool("get_airport_results", run_id=batch["id"], sample_index=1, event_limit=100)
+    assert result["model"]["management_roles"] == saved
+    decisions = [event["data"] for event in result["replay"]["events"] if event["event_type"] == "management_decision"]
+    assert {decision["output"] for decision in decisions} == {"task_order", "aircraft_selection", "support_order"}
+    assert all(decision["role_ids"] == ["M1"] for decision in decisions)
+    with TestClient(create_app(settings=settings)) as reopened:
+        current = reopened.get("/api/airport/workspaces/current", headers=modeler.headers).json()
+        assert current["scenario"]["management_roles"] == edited["model"]["management_roles"]
+        record = reopened.get(f"/api/airport/batches/{batch['id']}", headers=analyst.headers).json()
+        assert record["scenario"]["management_roles"] == saved
+
+
 def test_drafts_cannot_write_and_invalid_or_stale_edits_leave_model_intact(setup):
     http, manager, _, tokens = setup
     modeler = Assistant(http, manager, tokens["model_development"])

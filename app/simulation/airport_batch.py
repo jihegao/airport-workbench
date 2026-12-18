@@ -1,4 +1,4 @@
-"""Compile the fixed airport process and run independent stochastic samples."""
+"""Compile the airport model and run independent stochastic samples."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ class AirportBatchResult(StrictModel):
 
 
 def compile_airport(model: AirportModel) -> AirportCompiledScenario:
-    """The IR supplies parameters and references for a fixed process, never a graph."""
+    """Derive the horizon and validate the model, including management decisions."""
     end = max(task.dispatch_window_end + task.flight_minutes for task in model.tasks)
     return AirportCompiledScenario.model_validate({**model.model_dump(), "end": end})
 
@@ -94,13 +94,14 @@ class _Postflight:
     corrective_postflight: bool = False
 
 
-# These are observation points for the fixed diagram. Decisions and messages
+# These are observation points for the base diagram. Decisions and messages
 # complete in one event; waits and execution have separate boundaries.
 _INSTANT_BLOCKS = {
     "task_arrived": ("arrival", "requirements"),
     "waiting_for_aircraft": ("assign", "fleet"),
     "aircraft_assigned": ("assign", "fleet", "lock", "aircraft-requirements"),
     "support_plan_created": ("plan", "crew-state"),
+    "support_plan_rejected": ("plan", "crew-state"),
     "support_completed": ("feedback",),
     "task_dispatched": ("ready", "dispatch"),
     "task_completed": ("outcome",),
@@ -131,6 +132,13 @@ class _BatchRuntime(_AirportRuntime):
 
     def _emit(self, event_type: str, actor: str, entity_id: str, **data: Any) -> None:
         checks = list(_INSTANT_BLOCKS.get(event_type, ()))
+        if event_type == "management_decision":
+            checks.extend(f"management:{role_id}" for role_id in data["role_ids"])
+        if self.support_controller.managed and (
+            event_type == "crew_plan_adjusted"
+            or (event_type == "support_plan_cancelled" and data["reason"] == "window_after_reorder")
+        ):
+            checks.append("plan")
         if event_type == "aircraft_unbound" and data["reason"] in {"in_flight_fault", "preflight_fault"}:
             checks.append("reassign")
         if event_type == "aircraft_available":
@@ -327,7 +335,7 @@ class _BatchRuntime(_AirportRuntime):
         job = self.support_controller.reserve(self.now, aircraft, None, duration)
         job.repair_minutes = repair
         self.job_demand[job] = demand
-        self._job_event("maintenance_planned", "support_controller", job, test_attempts=tests)
+        self._queue_plan("maintenance_planned", job, test_attempts=tests)
 
     def _finish_task(self, task: _Task) -> None:
         failed = self.failed_flights.get(task.spec.id)
@@ -475,7 +483,7 @@ class _BatchRuntime(_AirportRuntime):
         job.postflight_steps = steps
         job.complete_postflight = complete
         self.job_demand[job] = demand
-        self._job_event("postflight_job_planned", "support_controller", job)
+        self._queue_plan("postflight_job_planned", job)
 
     def _finish_postflight_support(self, aircraft: _Aircraft) -> None:
         ground = self.postflight[aircraft.spec.id]
