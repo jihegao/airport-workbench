@@ -1,0 +1,29 @@
+.airport-projects, .airport-projects label, .airport-projects footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.airport-projects { font-size: 13px; margin-left: auto; }
+.airport-projects select, .airport-projects input {
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.airport-projects > label select { max-width: min(45vw, 250px); }
+.airport-projects dialog {
+  width: min(400px, 95vw);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 24px;
+  color: var(--ink);
+}
+.airport-projects dialog::backdrop { background: #0a244350; }
+.airport-projects form { display: grid; gap: 18px; }
+.airport-projects dialog label { flex-direction: column; align-items: stretch; }
+.airport-projects h2 { font-size: 18px; margin: 0; }
+.airport-projects p { margin: 0; line-height: 1.6; }
+.airport-projects footer { justify-content: flex-end; }

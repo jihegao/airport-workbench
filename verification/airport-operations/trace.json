@@ -16,7 +16,7 @@
       "time": 0.0,
       "event_type": "task_arrived",
       "entity_id": "PATROL",
-      "node_id": null,
+      "node_id": "01",
       "scope": [],
       "depth": 0,
       "data": {
@@ -27,9 +27,33 @@
     {
       "seq": 1,
       "time": 0.0,
+      "event_type": "workflow_transition",
+      "entity_id": "PATROL",
+      "node_id": "02",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e01-02",
+        "source": "01",
+        "port": "next",
+        "action": "assign",
+        "participants": [
+          "R03",
+          "R06"
+        ],
+        "minutes": 0,
+        "task_id": "PATROL",
+        "aircraft_id": null,
+        "job_id": null
+      }
+    },
+    {
+      "seq": 2,
+      "time": 0.0,
       "event_type": "aircraft_assigned",
       "entity_id": "PATROL",
-      "node_id": null,
+      "node_id": "02",
       "scope": [],
       "depth": 0,
       "data": {
@@ -42,11 +66,61 @@
       }
     },
     {
-      "seq": 2,
+      "seq": 3,
+      "time": 0.0,
+      "event_type": "workflow_transition",
+      "entity_id": "AC-02",
+      "node_id": "03",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e02-03",
+        "source": "02",
+        "port": "next",
+        "action": "step",
+        "participants": [
+          "R07",
+          "R12"
+        ],
+        "minutes": 0,
+        "task_id": "PATROL",
+        "aircraft_id": "AC-02",
+        "job_id": null
+      }
+    },
+    {
+      "seq": 4,
+      "time": 0.0,
+      "event_type": "workflow_transition",
+      "entity_id": "AC-02",
+      "node_id": "04",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e03-04",
+        "source": "03",
+        "port": "next",
+        "action": "support",
+        "participants": [
+          "R13",
+          "R14",
+          "R15",
+          "R17"
+        ],
+        "minutes": 0,
+        "task_id": "PATROL",
+        "aircraft_id": "AC-02",
+        "job_id": null
+      }
+    },
+    {
+      "seq": 5,
       "time": 0.0,
       "event_type": "support_plan_created",
       "entity_id": "AC-02",
-      "node_id": null,
+      "node_id": "04",
       "scope": [],
       "depth": 0,
       "data": {
@@ -64,11 +138,11 @@
       }
     },
     {
-      "seq": 3,
+      "seq": 6,
       "time": 0.0,
       "event_type": "crew_started",
       "entity_id": "AC-02",
-      "node_id": null,
+      "node_id": "04",
       "scope": [],
       "depth": 0,
       "data": {
@@ -83,11 +157,11 @@
       }
     },
     {
-      "seq": 4,
+      "seq": 7,
       "time": 0.0,
       "event_type": "task_arrived",
       "entity_id": "TRANSPORT",
-      "node_id": null,
+      "node_id": "01",
       "scope": [],
       "depth": 0,
       "data": {
@@ -96,11 +170,35 @@
       }
     },
     {
-      "seq": 5,
+      "seq": 8,
+      "time": 0.0,
+      "event_type": "workflow_transition",
+      "entity_id": "TRANSPORT",
+      "node_id": "02",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e01-02",
+        "source": "01",
+        "port": "next",
+        "action": "assign",
+        "participants": [
+          "R03",
+          "R06"
+        ],
+        "minutes": 0,
+        "task_id": "TRANSPORT",
+        "aircraft_id": null,
+        "job_id": null
+      }
+    },
+    {
+      "seq": 9,
       "time": 0.0,
       "event_type": "aircraft_assigned",
       "entity_id": "TRANSPORT",
-      "node_id": null,
+      "node_id": "02",
       "scope": [],
       "depth": 0,
       "data": {
@@ -113,11 +211,61 @@
       }
     },
     {
-      "seq": 6,
+      "seq": 10,
+      "time": 0.0,
+      "event_type": "workflow_transition",
+      "entity_id": "AC-01",
+      "node_id": "03",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e02-03",
+        "source": "02",
+        "port": "next",
+        "action": "step",
+        "participants": [
+          "R07",
+          "R12"
+        ],
+        "minutes": 0,
+        "task_id": "TRANSPORT",
+        "aircraft_id": "AC-01",
+        "job_id": null
+      }
+    },
+    {
+      "seq": 11,
+      "time": 0.0,
+      "event_type": "workflow_transition",
+      "entity_id": "AC-01",
+      "node_id": "04",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e03-04",
+        "source": "03",
+        "port": "next",
+        "action": "support",
+        "participants": [
+          "R13",
+          "R14",
+          "R15",
+          "R17"
+        ],
+        "minutes": 0,
+        "task_id": "TRANSPORT",
+        "aircraft_id": "AC-01",
+        "job_id": null
+      }
+    },
+    {
+      "seq": 12,
       "time": 0.0,
       "event_type": "support_plan_created",
       "entity_id": "AC-01",
-      "node_id": null,
+      "node_id": "04",
       "scope": [],
       "depth": 0,
       "data": {
@@ -135,11 +283,11 @@
       }
     },
     {
-      "seq": 7,
+      "seq": 13,
       "time": 0.0,
       "event_type": "waiting_for_crew",
       "entity_id": "AC-01",
-      "node_id": null,
+      "node_id": "04",
       "scope": [],
       "depth": 0,
       "data": {
@@ -153,11 +301,11 @@
       }
     },
     {
-      "seq": 8,
+      "seq": 14,
       "time": 1.0,
       "event_type": "fault_detected",
       "entity_id": "AC-01",
-      "node_id": null,
+      "node_id": "08",
       "scope": [],
       "depth": 0,
       "data": {
@@ -166,11 +314,11 @@
       }
     },
     {
-      "seq": 9,
+      "seq": 15,
       "time": 1.0,
       "event_type": "support_plan_cancelled",
       "entity_id": "AC-01",
-      "node_id": null,
+      "node_id": "04",
       "scope": [],
       "depth": 0,
       "data": {
@@ -185,11 +333,11 @@
       }
     },
     {
-      "seq": 10,
+      "seq": 16,
       "time": 1.0,
       "event_type": "aircraft_unbound",
       "entity_id": "TRANSPORT",
-      "node_id": null,
+      "node_id": "08",
       "scope": [],
       "depth": 0,
       "data": {
@@ -199,11 +347,36 @@
       }
     },
     {
-      "seq": 11,
+      "seq": 17,
+      "time": 1.0,
+      "event_type": "workflow_transition",
+      "entity_id": "AC-01",
+      "node_id": "09",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e08-09",
+        "source": "08",
+        "port": "fault",
+        "action": "repair",
+        "participants": [
+          "R12",
+          "R17",
+          "R18"
+        ],
+        "minutes": 0,
+        "task_id": "TRANSPORT",
+        "aircraft_id": "AC-01",
+        "job_id": null
+      }
+    },
+    {
+      "seq": 18,
       "time": 1.0,
       "event_type": "maintenance_planned",
       "entity_id": "AC-01",
-      "node_id": null,
+      "node_id": "09",
       "scope": [],
       "depth": 0,
       "data": {
@@ -217,11 +390,11 @@
       }
     },
     {
-      "seq": 12,
+      "seq": 19,
       "time": 1.0,
       "event_type": "waiting_for_aircraft",
       "entity_id": "TRANSPORT",
-      "node_id": null,
+      "node_id": "02",
       "scope": [],
       "depth": 0,
       "data": {
@@ -239,11 +412,11 @@
       }
     },
     {
-      "seq": 13,
+      "seq": 20,
       "time": 2.0,
       "event_type": "support_completed",
       "entity_id": "AC-02",
-      "node_id": null,
+      "node_id": "04",
       "scope": [],
       "depth": 0,
       "data": {
@@ -257,11 +430,11 @@
       }
     },
     {
-      "seq": 14,
+      "seq": 21,
       "time": 2.0,
       "event_type": "crew_released",
       "entity_id": "AC-02",
-      "node_id": null,
+      "node_id": "04",
       "scope": [],
       "depth": 0,
       "data": {
@@ -275,11 +448,87 @@
       }
     },
     {
-      "seq": 15,
+      "seq": 22,
+      "time": 2.0,
+      "event_type": "workflow_transition",
+      "entity_id": "AC-02",
+      "node_id": "05",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e04-05",
+        "source": "04",
+        "port": "next",
+        "action": "step",
+        "participants": [
+          "R08",
+          "R10",
+          "R16"
+        ],
+        "minutes": 0,
+        "task_id": "PATROL",
+        "aircraft_id": "AC-02",
+        "job_id": "job-1"
+      }
+    },
+    {
+      "seq": 23,
+      "time": 2.0,
+      "event_type": "workflow_transition",
+      "entity_id": "AC-02",
+      "node_id": "06",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e05-06",
+        "source": "05",
+        "port": "next",
+        "action": "join",
+        "participants": [
+          "R02",
+          "R06"
+        ],
+        "minutes": 0,
+        "task_id": "PATROL",
+        "aircraft_id": "AC-02",
+        "job_id": "job-1",
+        "ready_count": 1,
+        "required": 1,
+        "missing": []
+      }
+    },
+    {
+      "seq": 24,
+      "time": 2.0,
+      "event_type": "workflow_transition",
+      "entity_id": "PATROL",
+      "node_id": "07",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e06-07",
+        "source": "06",
+        "port": "next",
+        "action": "fly",
+        "participants": [
+          "R06",
+          "R09"
+        ],
+        "minutes": 0,
+        "task_id": "PATROL",
+        "aircraft_id": null,
+        "job_id": null
+      }
+    },
+    {
+      "seq": 25,
       "time": 2.0,
       "event_type": "task_dispatched",
       "entity_id": "PATROL",
-      "node_id": null,
+      "node_id": "07",
       "scope": [],
       "depth": 0,
       "data": {
@@ -288,11 +537,35 @@
       }
     },
     {
-      "seq": 16,
+      "seq": 26,
+      "time": 2.0,
+      "event_type": "workflow_transition",
+      "entity_id": "AC-02",
+      "node_id": "08",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e07-08",
+        "source": "07",
+        "port": "next",
+        "action": "monitor",
+        "participants": [
+          "R11",
+          "R13"
+        ],
+        "minutes": 0,
+        "task_id": "PATROL",
+        "aircraft_id": "AC-02",
+        "job_id": null
+      }
+    },
+    {
+      "seq": 27,
       "time": 2.0,
       "event_type": "crew_started",
       "entity_id": "AC-01",
-      "node_id": null,
+      "node_id": "09",
       "scope": [],
       "depth": 0,
       "data": {
@@ -307,11 +580,11 @@
       }
     },
     {
-      "seq": 17,
+      "seq": 28,
       "time": 2.0,
       "event_type": "repair_started",
       "entity_id": "AC-01",
-      "node_id": null,
+      "node_id": "09",
       "scope": [],
       "depth": 0,
       "data": {
@@ -325,11 +598,35 @@
       }
     },
     {
-      "seq": 18,
+      "seq": 29,
+      "time": 5.0,
+      "event_type": "workflow_transition",
+      "entity_id": "PATROL",
+      "node_id": "10",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e07-10",
+        "source": "07",
+        "port": "result",
+        "action": "outcome",
+        "participants": [
+          "R05",
+          "R06"
+        ],
+        "minutes": 0,
+        "task_id": "PATROL",
+        "aircraft_id": null,
+        "job_id": null
+      }
+    },
+    {
+      "seq": 30,
       "time": 5.0,
       "event_type": "task_completed",
       "entity_id": "PATROL",
-      "node_id": null,
+      "node_id": "10",
       "scope": [],
       "depth": 0,
       "data": {
@@ -338,11 +635,37 @@
       }
     },
     {
-      "seq": 19,
+      "seq": 31,
+      "time": 5.0,
+      "event_type": "workflow_transition",
+      "entity_id": "PATROL",
+      "node_id": "13",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e10-13",
+        "source": "10",
+        "port": "next",
+        "action": "review",
+        "participants": [
+          "R01",
+          "R02",
+          "R04",
+          "R05"
+        ],
+        "minutes": 0,
+        "task_id": "PATROL",
+        "aircraft_id": null,
+        "job_id": null
+      }
+    },
+    {
+      "seq": 32,
       "time": 5.0,
       "event_type": "aircraft_unbound",
       "entity_id": "PATROL",
-      "node_id": null,
+      "node_id": "08",
       "scope": [],
       "depth": 0,
       "data": {
@@ -352,11 +675,11 @@
       }
     },
     {
-      "seq": 20,
+      "seq": 33,
       "time": 5.0,
       "event_type": "aircraft_available",
       "entity_id": "AC-02",
-      "node_id": null,
+      "node_id": "14",
       "scope": [],
       "depth": 0,
       "data": {
@@ -365,11 +688,11 @@
       }
     },
     {
-      "seq": 21,
+      "seq": 34,
       "time": 5.0,
       "event_type": "aircraft_assigned",
       "entity_id": "TRANSPORT",
-      "node_id": null,
+      "node_id": "02",
       "scope": [],
       "depth": 0,
       "data": {
@@ -382,11 +705,61 @@
       }
     },
     {
-      "seq": 22,
+      "seq": 35,
+      "time": 5.0,
+      "event_type": "workflow_transition",
+      "entity_id": "AC-02",
+      "node_id": "03",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e02-03",
+        "source": "02",
+        "port": "next",
+        "action": "step",
+        "participants": [
+          "R07",
+          "R12"
+        ],
+        "minutes": 0,
+        "task_id": "TRANSPORT",
+        "aircraft_id": "AC-02",
+        "job_id": null
+      }
+    },
+    {
+      "seq": 36,
+      "time": 5.0,
+      "event_type": "workflow_transition",
+      "entity_id": "AC-02",
+      "node_id": "04",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e03-04",
+        "source": "03",
+        "port": "next",
+        "action": "support",
+        "participants": [
+          "R13",
+          "R14",
+          "R15",
+          "R17"
+        ],
+        "minutes": 0,
+        "task_id": "TRANSPORT",
+        "aircraft_id": "AC-02",
+        "job_id": null
+      }
+    },
+    {
+      "seq": 37,
       "time": 5.0,
       "event_type": "support_plan_created",
       "entity_id": "AC-02",
-      "node_id": null,
+      "node_id": "04",
       "scope": [],
       "depth": 0,
       "data": {
@@ -404,11 +777,11 @@
       }
     },
     {
-      "seq": 23,
+      "seq": 38,
       "time": 5.0,
       "event_type": "waiting_for_crew",
       "entity_id": "AC-02",
-      "node_id": null,
+      "node_id": "04",
       "scope": [],
       "depth": 0,
       "data": {
@@ -422,11 +795,11 @@
       }
     },
     {
-      "seq": 24,
+      "seq": 39,
       "time": 6.0,
       "event_type": "repair_completed",
       "entity_id": "AC-01",
-      "node_id": null,
+      "node_id": "09",
       "scope": [],
       "depth": 0,
       "data": {
@@ -440,11 +813,11 @@
       }
     },
     {
-      "seq": 25,
+      "seq": 40,
       "time": 6.0,
       "event_type": "inspection_started",
       "entity_id": "AC-01",
-      "node_id": null,
+      "node_id": "09",
       "scope": [],
       "depth": 0,
       "data": {
@@ -458,11 +831,11 @@
       }
     },
     {
-      "seq": 26,
+      "seq": 41,
       "time": 7.0,
       "event_type": "inspection_passed",
       "entity_id": "AC-01",
-      "node_id": null,
+      "node_id": "09",
       "scope": [],
       "depth": 0,
       "data": {
@@ -476,11 +849,35 @@
       }
     },
     {
-      "seq": 27,
+      "seq": 42,
+      "time": 7.0,
+      "event_type": "workflow_transition",
+      "entity_id": "AC-01",
+      "node_id": "02",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e09-02",
+        "source": "09",
+        "port": "next",
+        "action": "assign",
+        "participants": [
+          "R03",
+          "R06"
+        ],
+        "minutes": 0,
+        "task_id": "TRANSPORT",
+        "aircraft_id": "AC-01",
+        "job_id": null
+      }
+    },
+    {
+      "seq": 43,
       "time": 7.0,
       "event_type": "aircraft_available",
       "entity_id": "AC-01",
-      "node_id": null,
+      "node_id": "09",
       "scope": [],
       "depth": 0,
       "data": {
@@ -489,11 +886,11 @@
       }
     },
     {
-      "seq": 28,
+      "seq": 44,
       "time": 7.0,
       "event_type": "crew_released",
       "entity_id": "AC-01",
-      "node_id": null,
+      "node_id": "09",
       "scope": [],
       "depth": 0,
       "data": {
@@ -507,11 +904,11 @@
       }
     },
     {
-      "seq": 29,
+      "seq": 45,
       "time": 7.0,
       "event_type": "crew_started",
       "entity_id": "AC-02",
-      "node_id": null,
+      "node_id": "04",
       "scope": [],
       "depth": 0,
       "data": {
@@ -526,11 +923,11 @@
       }
     },
     {
-      "seq": 30,
+      "seq": 46,
       "time": 10.0,
       "event_type": "support_completed",
       "entity_id": "AC-02",
-      "node_id": null,
+      "node_id": "04",
       "scope": [],
       "depth": 0,
       "data": {
@@ -544,11 +941,11 @@
       }
     },
     {
-      "seq": 31,
+      "seq": 47,
       "time": 10.0,
       "event_type": "crew_released",
       "entity_id": "AC-02",
-      "node_id": null,
+      "node_id": "04",
       "scope": [],
       "depth": 0,
       "data": {
@@ -562,11 +959,87 @@
       }
     },
     {
-      "seq": 32,
+      "seq": 48,
+      "time": 10.0,
+      "event_type": "workflow_transition",
+      "entity_id": "AC-02",
+      "node_id": "05",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e04-05",
+        "source": "04",
+        "port": "next",
+        "action": "step",
+        "participants": [
+          "R08",
+          "R10",
+          "R16"
+        ],
+        "minutes": 0,
+        "task_id": "TRANSPORT",
+        "aircraft_id": "AC-02",
+        "job_id": "job-4"
+      }
+    },
+    {
+      "seq": 49,
+      "time": 10.0,
+      "event_type": "workflow_transition",
+      "entity_id": "AC-02",
+      "node_id": "06",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e05-06",
+        "source": "05",
+        "port": "next",
+        "action": "join",
+        "participants": [
+          "R02",
+          "R06"
+        ],
+        "minutes": 0,
+        "task_id": "TRANSPORT",
+        "aircraft_id": "AC-02",
+        "job_id": "job-4",
+        "ready_count": 1,
+        "required": 1,
+        "missing": []
+      }
+    },
+    {
+      "seq": 50,
+      "time": 10.0,
+      "event_type": "workflow_transition",
+      "entity_id": "TRANSPORT",
+      "node_id": "07",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e06-07",
+        "source": "06",
+        "port": "next",
+        "action": "fly",
+        "participants": [
+          "R06",
+          "R09"
+        ],
+        "minutes": 0,
+        "task_id": "TRANSPORT",
+        "aircraft_id": null,
+        "job_id": null
+      }
+    },
+    {
+      "seq": 51,
       "time": 10.0,
       "event_type": "task_dispatched",
       "entity_id": "TRANSPORT",
-      "node_id": null,
+      "node_id": "07",
       "scope": [],
       "depth": 0,
       "data": {
@@ -575,11 +1048,59 @@
       }
     },
     {
-      "seq": 33,
+      "seq": 52,
+      "time": 10.0,
+      "event_type": "workflow_transition",
+      "entity_id": "AC-02",
+      "node_id": "08",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e07-08",
+        "source": "07",
+        "port": "next",
+        "action": "monitor",
+        "participants": [
+          "R11",
+          "R13"
+        ],
+        "minutes": 0,
+        "task_id": "TRANSPORT",
+        "aircraft_id": "AC-02",
+        "job_id": null
+      }
+    },
+    {
+      "seq": 53,
+      "time": 12.0,
+      "event_type": "workflow_transition",
+      "entity_id": "TRANSPORT",
+      "node_id": "10",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e07-10",
+        "source": "07",
+        "port": "result",
+        "action": "outcome",
+        "participants": [
+          "R05",
+          "R06"
+        ],
+        "minutes": 0,
+        "task_id": "TRANSPORT",
+        "aircraft_id": null,
+        "job_id": null
+      }
+    },
+    {
+      "seq": 54,
       "time": 12.0,
       "event_type": "task_completed",
       "entity_id": "TRANSPORT",
-      "node_id": null,
+      "node_id": "10",
       "scope": [],
       "depth": 0,
       "data": {
@@ -588,11 +1109,37 @@
       }
     },
     {
-      "seq": 34,
+      "seq": 55,
+      "time": 12.0,
+      "event_type": "workflow_transition",
+      "entity_id": "TRANSPORT",
+      "node_id": "13",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "edge_id": "e10-13",
+        "source": "10",
+        "port": "next",
+        "action": "review",
+        "participants": [
+          "R01",
+          "R02",
+          "R04",
+          "R05"
+        ],
+        "minutes": 0,
+        "task_id": "TRANSPORT",
+        "aircraft_id": null,
+        "job_id": null
+      }
+    },
+    {
+      "seq": 56,
       "time": 12.0,
       "event_type": "aircraft_unbound",
       "entity_id": "TRANSPORT",
-      "node_id": null,
+      "node_id": "08",
       "scope": [],
       "depth": 0,
       "data": {
@@ -602,16 +1149,36 @@
       }
     },
     {
-      "seq": 35,
+      "seq": 57,
       "time": 12.0,
       "event_type": "aircraft_available",
       "entity_id": "AC-02",
-      "node_id": null,
+      "node_id": "14",
       "scope": [],
       "depth": 0,
       "data": {
         "actor": "aircraft_fleet",
         "reason": "task_completed"
+      }
+    },
+    {
+      "seq": 58,
+      "time": 14.0,
+      "event_type": "workflow_review",
+      "entity_id": "13",
+      "node_id": "13",
+      "scope": [],
+      "depth": 0,
+      "data": {
+        "actor": "workflow",
+        "inputs": {
+          "e10-13": 2
+        },
+        "results": {
+          "PATROL": "completed",
+          "TRANSPORT": "completed"
+        },
+        "unfinished": []
       }
     }
   ]

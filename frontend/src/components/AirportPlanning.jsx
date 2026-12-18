@@ -1,3 +1,4 @@
+import { WorkflowFields } from "./AirportWorkflow";
 import { useEffect, useRef, useState } from "react";
 import { ManagementFields, managementIssue, postflightWork } from "./AirportManagement";
 import { NumberField, SelectField } from "./AirportProperties";
@@ -54,7 +55,24 @@ function jobSteps(scenario, id) {
   }];
 }
 
-export function objectParameters(scenario, { kind, id }) {
+export function objectParameters(scenario, { kind, id, roleId }) {
+  if (kind === "flow-role") {
+    const { name, responsibility } = scenario.workflow.roles.find((role) => role.id === id);
+    return { name, responsibility };
+  }
+  if (kind === "flow-duty") {
+    const node = scenario.workflow.nodes.find((n) => n.id === id);
+    return { action: Object.hasOwn(node.participants, roleId) ? node.participants[roleId] : "" };
+  }
+  if (kind === "flow") {
+    const node = scenario.workflow.nodes.find((n) => n.id === id);
+    const params = { name: node.name, detail: node.detail };
+    if (["step", "repair", "support"].includes(node.op)) params.minutes = node.minutes;
+    if (node.op === "assign") params.select_by = node.select_by;
+    if (node.op === "check") params.allow_deferral = node.allow_deferral;
+    if (node.op === "service") params.service_mode = node.service_mode;
+    return params;
+  }
   if (kind === "management") {
     const { id: _, ...params } = scenario.management_roles.find((role) => role.id === id);
     return params;
@@ -82,7 +100,27 @@ export function objectParameters(scenario, { kind, id }) {
   return null;
 }
 
-export function updateObject(scenario, { kind, id }, parameters) {
+export function updateObject(scenario, { kind, id, roleId }, parameters) {
+  if (kind === "flow-role") {
+    const roles = scenario.workflow.roles.map((role) => role.id === id ? { ...role, ...parameters } : role);
+    return { ...scenario, workflow: { ...scenario.workflow, roles } };
+  }
+  if (kind === "flow-duty") {
+    if (typeof parameters.action !== "string") throw new Error("职责内容必须是文字。");
+    const nodes = scenario.workflow.nodes.map((node) => {
+      if (node.id !== id) return node;
+      const participants = { ...node.participants, [roleId]: parameters.action };
+      if (!parameters.action.trim()) delete participants[roleId];
+      return { ...node, participants };
+    });
+    return { ...scenario, workflow: { ...scenario.workflow, nodes } };
+  }
+  if (kind === "flow") return {
+    ...scenario, workflow: {
+      ...scenario.workflow,
+      nodes: scenario.workflow.nodes.map((node) => node.id === id ? { ...node, ...parameters } : node),
+    },
+  };
   if (kind === "management") return {
     ...scenario,
     management_roles: scenario.management_roles.map((role) => role.id === id ? { ...parameters, id } : role),
@@ -401,6 +439,25 @@ function AircraftParameters({ params, postflightJobs, onChange }) {
   </>;
 }
 
+export function removeWorkflowRole(scenario, id) {
+  const { workflow } = scenario;
+  const roles = workflow.roles.filter((role) => role.id !== id);
+  const nodes = workflow.nodes.map((node) => {
+    if (!Object.hasOwn(node.participants, id)) return node;
+    const { [id]: removed, ...participants } = node.participants;
+    return { ...node, participants };
+  });
+  return { ...scenario, workflow: { ...workflow, roles, nodes } };
+}
+
+const inspectorTitles = { management: "管理岗位", "flow-role": "流程岗位", "flow-duty": "小阶段职责" };
+const fillExamples = {
+  "flow-role": "例如，调整岗位名称，并概括岗位的总体职责",
+  "flow-duty": "例如，补充需要交接的内容和接收岗位",
+  flow: "例如，把等待时间改为 2 分钟",
+  management: "例如，让窗口更近的任务优先，权重为 2",
+};
+
 export function ObjectInspector({ object, scenario, disabled, onChange, onClose, onFill, onApply }) {
   const [instruction, setInstruction] = useState("");
   const [filling, setFilling] = useState(false);
@@ -437,13 +494,38 @@ export function ObjectInspector({ object, scenario, disabled, onChange, onClose,
     }}>
       <header>
         <div>
-          <h2 id="airport-inspector-title">{kind === "management" ? "管理岗位" : "属性与参数"}</h2>
-          <p>{kind === "management" ? id : object.label}</p>
+          <h2 id="airport-inspector-title">{inspectorTitles[kind] ?? "属性与参数"}</h2>
+          <p>{kind === "management" || kind === "flow-role" ? id : object.label}</p>
         </div>
         <button ref={close} type="button" className="button compact" onClick={onClose}>关闭</button>
       </header>
       <div className="airport-inspector-body">
         <fieldset disabled={locked} className="airport-permission-group airport-inspector-fields">
+          {kind === "flow-role" && <>
+            <label className="airport-field">岗位名称
+              <input value={params.name} onChange={(event) => edit({ name: event.target.value })} />
+            </label>
+            {!params.name.trim() && <p className="airport-role-issue">请填写岗位名称。</p>}
+            <label className="airport-field">岗位总体职责
+              <textarea rows="4" value={params.responsibility} onChange={(event) => edit({ responsibility: event.target.value })} />
+            </label>
+            <p>点击该岗位下的格子，可分别编辑各小阶段的职责。</p>
+            <button type="button" className="button" onClick={() => {
+              const count = scenario.workflow.nodes.filter((node) => Object.hasOwn(node.participants, id)).length;
+              if (!window.confirm(`移除岗位「${params.name || id}」及其 ${count} 条小阶段职责？应用草稿后生效。`)) return;
+              onChange(removeWorkflowRole(scenario, id));
+              onClose();
+            }}>移除流程岗位</button>
+          </>}
+          {kind === "flow-duty" && <>
+            <strong>{scenario.workflow.roles.find((role) => role.id === object.roleId).name} · {object.roleId}</strong>
+            <label className="airport-field">职责内容
+              <textarea rows="6" value={params.action} placeholder="填写该岗位在本小阶段承担的工作"
+                onChange={(event) => edit({ action: event.target.value })} />
+            </label>
+            <button type="button" className="button" disabled={!params.action} onClick={() => edit({ action: "" })}>清空职责</button>
+            <p>留空表示该岗位在此小阶段没有分工。职责文字不改变仿真用时和交接条件。</p>
+          </>}
           {kind === "management" && <ManagementFields params={params} onChange={edit} onRemove={() => {
             onChange({ ...scenario, management_roles: scenario.management_roles.filter((role) => role.id !== id) });
             onClose();
@@ -498,22 +580,23 @@ export function ObjectInspector({ object, scenario, disabled, onChange, onClose,
             <ResourceDemand values={params.repair_resources} capacity={scenario.resource_capacity ?? {}}
               onChange={(repair_resources) => edit({ repair_resources })} />
           </>}
+          {kind === "flow" && <WorkflowFields flow={scenario.workflow} id={id} params={params} edit={edit} />}
           {kind === "logic" && <p>{object.detail}。基础流程由仿真器执行。可在泳道图中新增或编辑管理岗位，调整任务排序、选机和保障排程。</p>}
         </fieldset>
         {params && <form className="airport-autofill" onSubmit={fill}>
           <label className="airport-field">填写要求
             <textarea rows="3" value={instruction} disabled={locked}
-              placeholder={kind === "management" ? "例如，让窗口更近的任务优先，权重为 2" : "例如：时长改为 5 分，出动 2 架"}
+              placeholder={fillExamples[kind] ?? "例如，时长改为 5 分，出动 2 架"}
               onChange={(event) => setInstruction(event.target.value)} />
           </label>
           <button type="submit" className="button primary compact" disabled={locked || !instruction.trim()}>
-            {filling ? "正在填参…" : "让建模助手填参"}
+            {filling ? "正在填写…" : kind === "flow-role" || kind === "flow-duty" ? "让建模助手填写" : "让建模助手填参"}
           </button>
           {message && <p role="status">{message}</p>}
         </form>}
       </div>
       {params && onApply && <footer>
-        <button type="button" className="button primary compact" disabled={locked || (kind === "management" && Boolean(managementIssue(params)))} onClick={onApply}>应用草稿</button>
+        <button type="button" className="button primary compact" disabled={locked || (kind === "management" && Boolean(managementIssue(params))) || (kind === "flow-role" && !params.name.trim())} onClick={onApply}>应用草稿</button>
       </footer>}
     </aside>
   );

@@ -62,10 +62,20 @@ export default function airportTools(pi: ExtensionAPI) {
   pi.registerTool({
     name: "update_airport_model",
     label: "修改机场模型",
-    description: "编辑并应用用户明确要求的模型修改，先读取当前版本。用 add_management_roles 新建管理岗位泳道，用 management_role_changes 按编号修改职责、启停或整组 rules。任务和飞机也支持按编号修改。changes 替换指定顶层字段，移除对象时保留列表其余成员。",
+    description: "修改并应用当前项目。先读取模型与 revision。workflow_changes 按集合和编号编辑图，新增用新编号和完整字段，删除用 null，不在字段里传 id。roles 修改岗位及总体职责，duty_changes 修改小阶段的岗位职责。changes.workflow 用于整组替换。排序岗位单独使用 add_management_roles 或 management_role_changes。",
     parameters: Type.Object({
       revision: Type.String({ minLength: 64, maxLength: 64 }),
       changes: Type.Optional(fields),
+      duty_changes: Type.Optional(Type.Record(Type.String(), Type.Record(Type.String(), Type.Union([Type.String(), Type.Null()])), {
+        description: '按小阶段编号和岗位编号更新单元格，如 {"05":{"R08":"汇总状态","R10":null}}。null 清空，其他单元格保留。',
+      })),
+      workflow_changes: Type.Optional(Type.Object({
+        nodes: Type.Optional(Type.Record(Type.String(), Type.Union([fields, Type.Null()]))),
+        edges: Type.Optional(Type.Record(Type.String(), Type.Union([fields, Type.Null()]))),
+        lanes: Type.Optional(Type.Record(Type.String(), Type.Union([fields, Type.Null()]))),
+        phases: Type.Optional(Type.Record(Type.String(), Type.Union([fields, Type.Null()]))),
+        roles: Type.Optional(Type.Record(Type.String(), Type.Union([fields, Type.Null()]))),
+      })),
       task_changes: Type.Optional(Type.Record(Type.String(), fields)),
       aircraft_changes: Type.Optional(Type.Record(Type.String(), fields)),
       add_management_roles: Type.Optional(Type.Array(managementRole)),

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -12,7 +13,7 @@ const vite = await createServer({
 after(() => vite.close());
 const { ManagementLanes, managementIssue, managementStep, newManagementRole } =
   await vite.ssrLoadModule("/src/components/AirportManagement.jsx");
-const { objectParameters, updateObject } = await vite.ssrLoadModule("/src/components/AirportPlanning.jsx");
+const { objectParameters, updateObject, removeWorkflowRole } = await vite.ssrLoadModule("/src/components/AirportPlanning.jsx");
 const { airportSnapshot } = await vite.ssrLoadModule("/src/components/AirportReplay.jsx");
 
 const position = {
@@ -60,4 +61,101 @@ test("the swimlane exposes the responsibility, input, weight, destination, and r
     assert.ok(markup.includes(label), label);
   }
   assert.equal(renderToStaticMarkup(createElement(ManagementLanes, { roles: [] })), "");
+});
+
+test("process diagram uses project data and node drafts preserve assignments and edges", async () => {
+  const { default: AirportWorkflow } = await vite.ssrLoadModule("/src/components/AirportWorkflow.jsx");
+  const flow = {
+    name: "自定义流程", lanes: [{ id: "A", name: "飞机" }], phases: [{ id: "P", name: "直接准备阶段" }],
+    roles: [{ id: "R", name: "质量控制员" }],
+    nodes: [{ id: "verify", name: "单机复核", op: "step", lane: "A", phase: "P", row: 1,
+      participants: { R: "核验" }, minutes: 2, detail: "反馈" }], edges: [],
+  };
+  const markup = renderToStaticMarkup(createElement(AirportWorkflow, { flow }));
+  for (const text of ["质量控制员", "单机复核", "直接准备阶段", "等待 2 分", "自定义流程"]) assert.ok(markup.includes(text));
+  const scenario = { workflow: flow };
+  const selected = { kind: "flow", id: "verify" };
+  const fields = objectParameters(scenario, selected);
+  const draft = updateObject(scenario, selected, { ...fields, minutes: 5 });
+  assert.equal(draft.workflow.nodes[0].minutes, 5);
+  assert.equal(flow.nodes[0].minutes, 2);
+  assert.deepEqual(draft.workflow.nodes[0].participants, { R: "核验" });
+  assert.equal(draft.workflow.edges, flow.edges);
+});
+
+test("the swimlane uses ordered role columns, phase groups and one editable cell per node and role", async () => {
+  const { default: AirportWorkflow } = await vite.ssrLoadModule("/src/components/AirportWorkflow.jsx");
+  const example = (file) => JSON.parse(readFileSync(new URL(`../../examples/${file}.json`, import.meta.url), "utf8"));
+  const flow = example("airport_operations").workflow;
+  // WorkflowEdge.when is filled by the model validator before API delivery.
+  const render = (flow, props = {}) => renderToStaticMarkup(createElement(AirportWorkflow, {
+    flow: { ...flow, edges: flow.edges.map((edge) => ({ when: [], ...edge })) }, ...props,
+  }));
+  const markup = render(flow);
+  const values = (html, attr) => [...html.matchAll(new RegExp(`${attr}="([^"]+)"`, "g"))].map((match) => match[1]);
+  assert.deepEqual(values(markup, "data-role-header"), flow.roles.map((role) => role.id));
+  assert.deepEqual(values(markup, "data-phase"), ["P1", "P2", "P3", "P4"]);
+  assert.deepEqual(values(markup, "rowSpan"), ["3", "3", "3", "5"]);
+  assert.deepEqual(values(markup, "data-node"), flow.nodes.map((node) => node.id));
+  assert.equal(values(markup, "data-assigned").length, 18 * 14);
+  assert.equal(values(markup, "data-assigned").filter((v) => v === "true").length, 34);
+  assert.doesNotMatch(markup.split("</thead>")[0], />(任务|飞机|保障)</);
+  const basic = render(example("airport_basic_workflow"));
+  assert.equal(values(basic, "data-node").length, 12);
+  assert.equal(values(basic, "data-role-header").length, 0);
+  assert.match(basic, /新增流程岗位/);
+  const reordered = { ...flow, roles: flow.roles.slice(0, 2).reverse(), nodes: [
+    { ...flow.nodes[0], row: 3 }, { ...flow.nodes[1], row: 2 }, ...flow.nodes.slice(2),
+  ] };
+  const replay = render(reordered, { tasks: [], snapshot: { readiness: [], visits: new Map([["02", 7]]) } });
+  assert.deepEqual(values(replay, "data-role-header"), ["R02", "R01"]);
+  assert.deepEqual(values(replay, "data-node").slice(0, 3), ["03", "02", "01"]);
+  assert.match(replay, /经过 7 次/);
+  assert.doesNotMatch(replay, /编辑岗位|填写职责/);
+});
+
+test("manual and assistant drafts address one role or cell without changing adjacent duties or execution", () => {
+  const scenario = JSON.parse(readFileSync(new URL("../../examples/airport_operations.json", import.meta.url), "utf8"));
+  const original = scenario.workflow;
+  const role = { kind: "flow-role", id: "R08" };
+  const cell = { kind: "flow-duty", id: "05", roleId: "R08" };
+  const renamed = updateObject(scenario, role, { name: "联络员", responsibility: "对接保障需求" });
+  assert.deepEqual(objectParameters(renamed, role), { name: "联络员", responsibility: "对接保障需求" });
+  assert.equal(renamed.workflow.nodes, original.nodes);
+  const changed = updateObject(renamed, cell, { action: "报告准备情况" });
+  assert.deepEqual(changed.workflow.nodes[4].participants, { ...original.nodes[4].participants, R08: "报告准备情况" });
+  assert.equal(changed.workflow.nodes[3], original.nodes[3]);
+  const cleared = updateObject(changed, cell, { action: "  " });
+  assert.deepEqual(objectParameters(cleared, cell), { action: "" });
+  assert.equal(Object.hasOwn(cleared.workflow.nodes[4].participants, "R08"), false);
+  assert.throws(() => updateObject(changed, cell, { action: 2 }), /文字/);
+  const added = updateObject(changed, { ...cell, id: "01" }, { action: "汇总任务" });
+  const removed = removeWorkflowRole(added, "R08");
+  assert.equal(removed.workflow.roles.length, 17);
+  assert.ok(removed.workflow.nodes.every((n) => !Object.hasOwn(n.participants, "R08")));
+  assert.deepEqual(removed.workflow.nodes[0], original.nodes[0]);
+  assert.equal(removed.workflow.edges, original.edges);
+  assert.equal(original.roles[7].name, "起飞线值班员");
+  assert.ok(original.nodes[4].participants.R08);
+});
+
+test("replay tracks the selected task, waits for job completion and respects the time cursor", () => {
+  const model = { tasks: [{ id: "T" }, { id: "U" }], aircraft: [{ id: "A" }], workflow: { nodes: [] } };
+  const result = { events: [
+    { time: 0, event_type: "aircraft_assigned", entity_id: "T", data: { aircraft_id: "A", actor: "task_controller" } },
+    { time: 0, node_id: "04", event_type: "workflow_transition", entity_id: "A",
+      data: { action: "support", aircraft_id: "A", task_id: "T", edge_id: "work" } },
+    { time: 0, event_type: "support_plan_created", entity_id: "A", data: { job_id: "J", task_id: "T" } },
+    { time: 1, event_type: "crew_started", entity_id: "A", data: { job_id: "J", task_id: "T" } },
+    { time: 2, event_type: "crew_released", entity_id: "A", data: { job_id: "J", task_id: "T" } },
+    { time: 2, node_id: "06", event_type: "workflow_transition", entity_id: "A",
+      data: { action: "join", aircraft_id: "A", task_id: "T", edge_id: "ready" } },
+  ] };
+  const snapshot = (time, task = "T") => airportSnapshot(model, result, time, true, task);
+  assert.equal(snapshot(0).readiness[0].status, "等待开工");
+  assert.equal(snapshot(1).readiness[0].status, "执行中");
+  assert.equal(snapshot(2).readiness[0].ready, true);
+  assert.deepEqual([...snapshot(1).visitedEdges], ["work"]);
+  assert.deepEqual([...snapshot(2).visitedEdges], ["work", "ready"]);
+  assert.equal(snapshot(2, "U").visits.size, 0);
 });

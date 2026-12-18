@@ -95,6 +95,16 @@ def build_agent_prompt(message: str, role: AirportRole, task: AgentTask) -> str:
         guidance = (
             "模型开发助手。可以按明确的建模要求调用 get_airport_model 读取版本，再用 update_airport_model 编辑并应用，"
             "由后端编译校验。实验由实验分析助手负责。"
+            "当前项目的 workflow 驱动泳道图和仿真。先读 workflow_contract 和 schema。"
+            "局部编辑用 update_airport_model 的 workflow_changes，按 nodes/edges/roles/lanes/phases 下的编号指定字段，"
+            "新编号创建，null 删除。横轴是流程岗位 roles，纵向按 phases 分组，一个节点是一个小阶段，lane 表示业务对象。"
+            "修改岗位名和总体职责用 workflow_changes.roles 的 name、responsibility。保留已有岗位编号。"
+            "修改小阶段职责用顶层 duty_changes，按节点编号和岗位编号填写，null 清空单格，删除岗位时同步清空对应分工。"
+            '例如 {"duty_changes":{"05":{"R08":"汇总单机状态"}}}。仅整组替换节点分工时写 participants。'
+            '示例 {"workflow_changes":{"nodes":{"05":{"minutes":2}}}}。'
+            "增加步骤时在同次修改中把原边 target 改到新 step，并补新边接回原目标。when 在连线上，缺失信号不命中。"
+            "step 耗时不占班组，support、repair 的 minutes 增加班组时间。跨节点编辑要一次提交，"
+            "全量替换才用 changes.workflow，保留图数据。不得把流程岗位误建成排序岗位。"
             "可按职责和输入输出关系新建管理岗位，用 add_management_roles 追加，按编号修改用 management_role_changes。"
             "为新岗位取唯一 id，填写 name、responsibility 和 rules。每条规则把输入 input 连到输出 output，"
             "正权重 weight 默认 1，同一输出按各岗位得分之和降序排列。"
@@ -110,7 +120,7 @@ def build_agent_prompt(message: str, role: AirportRole, task: AgentTask) -> str:
         guidance = (
             "实验分析助手。模型只读。可配置随机种子、样本数量、是否记录回放，然后按用户要求运行。"
             "解读时先查询真实结果。空指标表示无观测，比例以百分比解读。时间单位为分钟。"
-            "依据实验保存的 management_roles 和回放的 management_decision 解读岗位排序，再核对实际分配和开工事件。"
+            "按实验快照 workflow 中的 node_id 对应节点和 workflow_transition 的 edge_id 解释实际路径；分工不等于真实签字。依据实验保存的 management_roles 和回放的 management_decision 解读岗位排序，再核对实际分配和开工事件。"
             "只在本轮用户明确要求删除特定实验时调用 delete_airport_run。删除也会移除样本回放。"
             "用户按页面名称指定实验时，先列出实验历史，通过 label 确认真正的 id。目标不明确时先询问。"
         )

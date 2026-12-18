@@ -19,7 +19,14 @@ const jobStates = {
 const minuteFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 });
 export const formatMinutes = (value) => minuteFormat.format(value);
 
-export function airportSnapshot(scenario, result, time, isBatch) {
+export function eventForTask(event, taskId) {
+  if (!taskId) return true;
+  const { data, entity_id: id } = event;
+  return data.task_id === taskId || data.flight_task_id === taskId ||
+    (["task_table", "task_controller"].includes(data.actor) && id === taskId);
+}
+
+export function airportSnapshot(scenario, result, time, isBatch, taskId = "") {
   const aircraft = Object.fromEntries(scenario.aircraft.map(({ id }) => [id, { state: "available", taskId: null, sorties: 0 }]));
   const tasks = Object.fromEntries(scenario.tasks.map(({ id }) => [id, { state: "not_arrived", sorties: 0 }]));
   const jobs = new Map();
@@ -27,6 +34,8 @@ export function airportSnapshot(scenario, result, time, isBatch) {
   const standaloneChecks = new Map();
   const occupations = new Map();
   const blockCounts = new Map();
+  const visits = new Map();
+  const visitedEdges = new Set();
 
   for (const event of result.events) {
     if (event.time > time) break;
@@ -34,11 +43,28 @@ export function airportSnapshot(scenario, result, time, isBatch) {
     const id = event.entity_id;
     const type = event.event_type;
     accumulateBlockCounts(blockCounts, event, isBatch);
+    if (event.node_id && eventForTask(event, taskId)) {
+      if (type === "workflow_transition" || type === "task_arrived") {
+        visits.set(event.node_id, (visits.get(event.node_id) ?? 0) + 1);
+      }
+      if (data.edge_id) visitedEdges.add(data.edge_id);
+      if (type === "workflow_review") {
+        for (const key of Object.keys(data.inputs)) visitedEdges.add(key);
+      }
+    }
     switch (type) {
+      case "workflow_transition":
+        if (data.port === "landed") {
+          Object.assign(aircraft[id], { state: "postflight_check", taskId: data.task_id });
+        }
+        if (data.aircraft_id && data.task_id && aircraft[id].state === "reserved") {
+          Object.assign(aircraft[id], { ready: data.action === "join", flowStep: event.node_id });
+        }
+        break;
       case "task_arrived": tasks[id].state = "waiting_aircraft"; break;
       case "aircraft_assigned":
         tasks[id].state = "assigned";
-        Object.assign(aircraft[data.aircraft_id], { state: "reserved", taskId: id });
+        Object.assign(aircraft[data.aircraft_id], { state: "reserved", taskId: id, ready: false, flowStep: null });
         break;
       case "waiting_for_aircraft": tasks[id].state = "waiting_aircraft"; break;
       case "postflight_check_requested":
@@ -183,9 +209,22 @@ export function airportSnapshot(scenario, result, time, isBatch) {
     }
   }
 
+  const readiness = [];
+  if (taskId && tasks[taskId]?.state === "assigned") {
+    for (const [id, plane] of Object.entries(aircraft)) {
+      if (plane.taskId !== taskId || plane.state !== "reserved") continue;
+      const job = [...jobs.values()].reverse().find((item) => item.aircraftId === id &&
+        item.taskId === taskId && item.kind === "support" && ["active", "queued", "blocked"].includes(item.state));
+      readiness.push({
+        id, ready: plane.ready, step: plane.flowStep,
+        status: plane.ready ? "已就绪" : job ? jobStates[job.state] :
+          scenario.workflow?.nodes.find((item) => item.id === plane.flowStep)?.name ?? "已锁定",
+      });
+    }
+  }
   return {
-    aircraft, tasks, jobs: [...jobs.values()], postflightSteps: [...postflightSteps.values()],
-    occupations: [...occupations.values()], blockCounts,
+    readiness, aircraft, tasks, jobs: [...jobs.values()], postflightSteps: [...postflightSteps.values()],
+    occupations: [...occupations.values()], blockCounts, visits, visitedEdges,
   };
 }
 

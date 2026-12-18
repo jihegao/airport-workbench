@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi import Path as ApiPath
@@ -19,6 +19,7 @@ from app.airport.store import AirportBatchRecord, AirportRole, AirportRun, Airpo
 from app.simulation.airport import AirportExperiment, AirportModel, AirportResult, AirportScenario, run_airport
 from app.simulation.airport_batch import AirportBatchSettings, compile_airport
 from app.simulation.errors import SimulationRuntimeError
+from app.simulation.workflow import AirportWorkflow
 
 router = APIRouter(prefix="/api/airport", tags=["airport"])
 SAMPLE_PATH = Path(__file__).resolve().parents[2] / "examples" / "airport_operations.json"
@@ -93,13 +94,24 @@ def get_airport_scenario() -> AirportScenario:
 
 
 @router.post("/workspaces", status_code=201)
-def create_airport_workspace(request: Request):
+def create_airport_workspace(request: Request, template: Literal["training", "basic"] = "training"):
     scenario = get_airport_scenario()
+    if template == "basic":
+        scenario.workflow = AirportWorkflow.model_validate_json(
+            SAMPLE_PATH.with_name("airport_basic_workflow.json").read_bytes()
+        )
     model = AirportModel.model_validate(scenario.model_dump(exclude={"end", "fault"}))
     experiment = AirportExperiment(end=scenario.end, fault=scenario.fault)
     tokens = request.app.state.airport_store.create(model, experiment)
     return {"scenario": scenario, "tokens": tokens, "model_revision": model_revision(model),
             "experiment_settings": AirportBatchSettings()}
+
+
+@router.post("/workspaces/copy", status_code=201)
+def copy_airport_workspace(access: AuthorizedAirport):
+    verified = require_airport_role(access, "model_development")
+    model, experiment, _ = verified.store.settings(verified.workspace_id)
+    return {"tokens": verified.store.create(model, experiment)}
 
 
 @router.get("/workspaces/current")

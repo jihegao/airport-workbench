@@ -120,6 +120,7 @@ class _BatchRuntime(_AirportRuntime):
     def __init__(self, scenario: AirportCompiledScenario, seed: int) -> None:
         super().__init__(scenario)
         self.random = random.Random(seed)
+        self.task_by_id = {task.spec.id: task for task in self.tasks}
         self.demands: list[_Demand] = []
         self.allocation_demand: dict[_Allocation, _Demand] = {}
         self.job_demand: dict[_CrewJob, _Demand] = {}
@@ -131,6 +132,8 @@ class _BatchRuntime(_AirportRuntime):
         self.postflight = {aircraft.spec.id: _Postflight() for aircraft in self.fleet}
 
     def _emit(self, event_type: str, actor: str, entity_id: str, **data: Any) -> None:
+        if self.graph and actor in {"support_system", "support_controller"} and entity_id in self.repair_tasks:
+            data.setdefault("flight_task_id", self.repair_tasks[entity_id].spec.id)
         checks = list(_INSTANT_BLOCKS.get(event_type, ()))
         if event_type == "management_decision":
             checks.extend(f"management:{role_id}" for role_id in data["role_ids"])
@@ -229,8 +232,10 @@ class _BatchRuntime(_AirportRuntime):
             if event_type == "crew_started":
                 occupied = max(0, min(job.ends, self.scenario.end) - self.now)
                 demand.allocate(occupied, job.postflight_steps)
-        if demand is not None and event_type == "support_completed" and job.aircraft.spec.id in self.used_aircraft:
-            self.re_sortie_preparation.append(self.now - demand.requested_at)
+        if demand is not None and event_type == "support_completed":
+            self.allocation_demand.pop(job.task.allocations[job.aircraft.spec.id])
+            if job.aircraft.spec.id in self.used_aircraft:
+                self.re_sortie_preparation.append(self.now - demand.requested_at)
         super()._job_event(event_type, actor, job, **data)
         if event_type == "crew_started" and job.postflight_kind == "check":
             self._emit("postflight_check_started", "support_system", job.aircraft.spec.id,
@@ -277,6 +282,7 @@ class _BatchRuntime(_AirportRuntime):
         aircraft.healthy = False
         aircraft.state = "maintenance_pending"
         self.failed_flights.setdefault(task.spec.id, []).append(aircraft.spec.id)
+        self.repair_tasks[aircraft.spec.id] = task
         self._emit("fault_detected", "aircraft_fleet", aircraft.spec.id,
                    task_id=task.spec.id, component=component)
         self._unbind(task, aircraft, "in_flight_fault")
@@ -286,7 +292,8 @@ class _BatchRuntime(_AirportRuntime):
         ground.latent_faults.clear()
         if ground.deferred_fault is not None:
             faults.append(ground.deferred_fault)
-        self._start_corrective_repair(aircraft, faults)
+        self._route("monitor", partial(self._start_corrective_repair, aircraft, faults),
+                    port="fault", task=task, aircraft=aircraft)
 
     def _start_corrective_repair(self, aircraft: _Aircraft, faults: list[_Fault], *, postflight: bool = False) -> None:
         ground = self.postflight[aircraft.spec.id]
@@ -329,6 +336,8 @@ class _BatchRuntime(_AirportRuntime):
                 attempts += int(repeat_draw)
             tests += attempts
             test_duration += profile.test_minutes * attempts
+        if self.graph and not self.postflight[aircraft.spec.id].corrective_postflight:
+            repair += self.graph.actions["repair"].minutes
         duration = repair + test_duration
         if not math.isfinite(duration):
             raise SimulationRuntimeError("maintenance_duration_overflow", "维修或验收用时超出仿真范围")
@@ -343,7 +352,7 @@ class _BatchRuntime(_AirportRuntime):
             super()._finish_task(task)
             return
         task.state = "interrupted"
-        self._emit("task_interrupted", "task_table", task.spec.id, failed_aircraft_ids=failed)
+        self._outcome(task, "task_interrupted", failed_aircraft_ids=failed)
         for allocation in list(task.allocations.values()):
             self._release_after_flight(task, allocation.aircraft)
 
@@ -353,6 +362,10 @@ class _BatchRuntime(_AirportRuntime):
         ground.landed_task = task.spec.id
         ground.flight_minutes += self.now - ground.takeoff_at
         aircraft.state = "postflight_check"
+        self._route("monitor", partial(self._start_check, task, aircraft),
+                    port="landed", task=task, aircraft=aircraft)
+
+    def _start_check(self, task: _Task, aircraft: _Aircraft) -> None:
         if "check" in self.scenario.postflight_jobs:
             self._emit("postflight_check_requested", "aircraft_fleet", aircraft.spec.id, task_id=task.spec.id)
             self._plan_ground_job(aircraft, "check", 0, partial(self._finish_postflight_check, aircraft))
@@ -384,18 +397,24 @@ class _BatchRuntime(_AirportRuntime):
         components = [name for name, _ in faults]
         self._emit("postflight_check_completed", "aircraft_fleet", aircraft.spec.id,
                    task_id=ground.landed_task, components=components)
+        self._route("check", partial(self._serve, aircraft, faults),
+                    task=self.task_by_id[ground.landed_task], aircraft=aircraft)
+
+    def _serve(self, aircraft: _Aircraft, faults: list[_Fault]) -> None:
+        ground = self.postflight[aircraft.spec.id]
         candidates = self._same_day_tasks(aircraft) if faults else []
         can_defer = (
             bool(candidates) and len(faults) == 1 and faults[0][1].allow_deferred_flight
             and not ground.flew_with_deferral
+            and (not self.graph or self.graph.actions["check"].allow_deferral is not False)
         )
         decision = "defer" if can_defer else "repair" if faults else "clear"
         self._emit("postflight_fault_decision", "support_controller", aircraft.spec.id,
-                   task_id=ground.landed_task, components=components, decision=decision)
+                   task_id=ground.landed_task, components=[name for name, _ in faults], decision=decision)
         if decision == "repair":
             self._start_corrective_repair(aircraft, faults, postflight=True)
             return
-        if can_defer:
+        if decision == "defer":
             deadline = min(self._end_of_day(), max(task.spec.dispatch_window_end for task in candidates))
             ground.deferred_fault = faults[0]
             ground.deferral_deadline = deadline
@@ -448,7 +467,8 @@ class _BatchRuntime(_AirportRuntime):
         ground = self.postflight[aircraft.spec.id]
         candidates = self._same_day_tasks(aircraft)
         rules = aircraft.spec.postflight
-        kind = "turnaround" if candidates else "servicing"
+        mode = self.graph.actions["service"].service_mode if self.graph else None
+        kind = mode if mode in {"turnaround", "servicing"} else ("turnaround" if candidates else "servicing")
         minutes = rules.turnaround_minutes if candidates else rules.servicing_minutes
         self._emit("postflight_service_decision", "support_controller", aircraft.spec.id,
                    task_id=ground.landed_task, job_kind=kind, next_tasks=[task.spec.id for task in candidates])
@@ -486,6 +506,11 @@ class _BatchRuntime(_AirportRuntime):
         self._queue_plan("postflight_job_planned", job)
 
     def _finish_postflight_support(self, aircraft: _Aircraft) -> None:
+        task = self.task_by_id[self.postflight[aircraft.spec.id].landed_task]
+        self._route("service", partial(self._route, "release", partial(self._make_available, aircraft),
+                                       task=task, aircraft=aircraft), task=task, aircraft=aircraft)
+
+    def _make_available(self, aircraft: _Aircraft) -> None:
         ground = self.postflight[aircraft.spec.id]
         if ground.deferral_deadline is not None and self.now >= ground.deferral_deadline:
             self._force_deferred_repair(aircraft)
@@ -505,6 +530,8 @@ class _BatchRuntime(_AirportRuntime):
             if event.event_type in {
                 "fault_detected", "postflight_check_requested", "postflight_check_started", "postflight_deferral_expired",
             }:
+                unavailable_since.setdefault(event.entity_id, event.time)
+            if event.event_type == "workflow_transition" and event.data["port"] == "landed":
                 unavailable_since.setdefault(event.entity_id, event.time)
             if event.event_type == "aircraft_available" and event.entity_id in unavailable_since:
                 downtime += event.time - unavailable_since.pop(event.entity_id)

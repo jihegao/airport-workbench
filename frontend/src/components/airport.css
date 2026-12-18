@@ -239,7 +239,8 @@
   color: #92440d;
 }
 
-.airport-inspector-fields textarea {
+.airport-inspector-fields textarea,
+.airport-autofill textarea {
   min-width: 0;
   resize: vertical;
   padding: 6px;
@@ -1395,11 +1396,6 @@
   margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
-}
-
-.airport-autofill textarea {
-  resize: vertical;
-  padding: 6px;
 }
 
 .airport-object-inspector .button,

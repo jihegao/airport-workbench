@@ -369,3 +369,97 @@ def test_migrating_flat_history_preserves_messages_and_the_pi_conversation_id(tm
         assert restored["conversation"]["title"] == "原有对话"
         assert [message["text"] for message in restored["messages"]] == ["原来的问题", "原来的回答"]
         assert Assistant(http, manager, token).pi.conversation_id == expected_pi_id
+
+
+def test_agent_workflow_roundtrip(setup):
+    http, manager, _, tokens = setup
+    agent = Assistant(http, manager, tokens["model_development"])
+    assert agent.message({"message": "调整流程"}).status_code == 202
+    initial = agent.tool("get_airport_model")
+    flow = initial["model"]["workflow"]
+    assert len(flow["roles"]) == 18 and len(flow["phases"]) == 4
+    role = flow["roles"][0]
+    role["activities"] = {"missing": ["记录"]}
+    agent.tool("update_airport_model", revision=initial["revision"], changes={"workflow": flow}, status=422)
+    role.update(responsibility="记录", activities={"P4": ["汇总", "归档"]})
+    flow["roles"].reverse()
+    agent.tool("update_airport_model", revision=initial["revision"], changes={"workflow": flow})
+    assert agent.tool("get_airport_model")["model"]["workflow"] == flow
+
+
+def test_edit_flow_is_atomic_and_scoped_to_project_and_snapshot(setup):
+    http, manager, _, tokens = setup
+    editor = Assistant(http, manager, tokens["model_development"])
+    analyst = Assistant(http, manager, tokens["experiment_analysis"])
+    assert editor.message({"message": "在 05 后插入复核"}).status_code == 202
+    assert "workflow_changes" in editor.pi.prompt_text
+    state = editor.tool("get_airport_model")
+    assert state["workflow_contract"]["ports"]["support"]["next"] == "join"
+    revision = state["revision"]
+    patch = {
+        "nodes": {"inspect": {"op": "step", "lane": "aircraft", "phase": "P2", "row": 2,
+                              "name": "复核", "participants": {"R16": "复核单机状态"}, "minutes": 4}},
+        "edges": {"e05-06": {"target": "inspect"}, "pass": {"source": "inspect", "target": "06"}},
+    }
+    editor.tool("update_airport_model", revision=revision, workflow_changes={"nodes": patch["nodes"]}, status=422)
+    editor.tool("update_airport_model", revision=revision, workflow_changes={"roles": {"R16": None}}, status=422)
+    assert editor.tool("get_airport_model")["revision"] == revision
+    applied = editor.tool("update_airport_model", revision=revision, workflow_changes=patch)
+    editor.tool("update_airport_model", revision=revision, workflow_changes=patch, status=409)
+    assert analyst.message({"message": "运行记录回放"}).status_code == 202
+    analyst.tool("update_airport_model", revision=applied["revision"], workflow_changes=patch, status=403)
+    analyst.tool("configure_airport_experiment", changes={"record_replay": True})
+    run = analyst.tool("run_airport_simulation")
+    sample = analyst.tool("get_airport_results", sample_index=1, event_limit=100)
+    assert sample["replay"]["tasks"]["PATROL"] == "expired"
+    assert any(e["node_id"] == "inspect" for e in sample["replay"]["events"])
+    assert http.post("/api/airport/workspaces/copy", headers=analyst.headers).status_code == 403
+    copied = http.post("/api/airport/workspaces/copy", headers=editor.headers).json()["tokens"]
+    copy_headers = auth(copied["experiment_analysis"])
+    assert http.get("/api/airport/batches", headers=copy_headers).json() == []
+    assert http.get(f"/api/airport/batches/{run['id']}", headers=copy_headers).status_code == 404
+    assert http.get("/api/agent/airport-conversation", headers=auth(copied["model_development"])).json()["messages"] == []
+    undo = {"nodes": {"inspect": None}, "edges": {"e05-06": {"target": "06"}, "pass": None}}
+    saved = editor.tool("update_airport_model", revision=applied["revision"], workflow_changes=undo)
+    assert saved["model"] == state["model"]
+    assert analyst.tool("get_airport_results", run_id=run["id"])["model"]["workflow"] == applied["model"]["workflow"]
+    assert http.get("/api/airport/workspaces/current", headers=copy_headers).json()["scenario"]["workflow"] == applied["model"]["workflow"]
+    basic = http.post("/api/airport/workspaces?template=basic").json()["scenario"]["workflow"]
+    assert len(basic["nodes"]) == 12 and not basic["roles"]
+
+
+def test_agent_edits_role_and_individual_duties_without_replacing_neighbors(setup):
+    http, manager, _, tokens = setup
+    editor = Assistant(http, manager, tokens["model_development"])
+    assert editor.message({"message": "调整岗位和小阶段分工并保存"}).status_code == 202
+    assert "duty_changes" in editor.pi.prompt_text
+    state = editor.tool("get_airport_model")
+    assert "duty_changes" in state["workflow_contract"]["duties"]
+    old = state["model"]["workflow"]
+    patch = {"roles": {"R08": {"name": "起飞线联络员", "responsibility": "汇集单机信息"},
+                       "R19": {"name": "记录员"}}}
+    result = editor.tool("update_airport_model", revision=state["revision"], workflow_changes=patch,
+                         duty_changes={"05": {"R08": "报告就绪状态", "R10": None, "R19": "登记结果"},
+                                       "14": {"R19": "登记完成状态"}})
+    saved = http.get("/api/airport/workspaces/current", headers=editor.headers).json()["scenario"]["workflow"]
+    assert saved == result["model"]["workflow"]
+    assert saved["roles"][7] == {**old["roles"][7], **patch["roles"]["R08"]}
+    assert saved["roles"][-1]["id"] == "R19"
+    duties = {node["id"]: node["participants"] for node in saved["nodes"]}
+    assert duties["05"] == {"R08": "报告就绪状态", "R16": old["nodes"][4]["participants"]["R16"], "R19": "登记结果"}
+    assert duties["14"] == {**old["nodes"][-1]["participants"], "R19": "登记完成状态"}
+    assert saved["nodes"][:4] == old["nodes"][:4] and saved["edges"] == old["edges"]
+    editor.tool("update_airport_model", revision=state["revision"], duty_changes={"05": {"R08": "过期"}}, status=409)
+    for changes in ({"missing": {"R08": "复核"}}, {"05": {"missing": "复核"}}, {"05": {"R07": None}},
+                    {"05": {"R08": " "}}, {"05": {}}, {"05": {"R08": 7}}):
+        editor.tool("update_airport_model", revision=result["revision"], status=422,
+                    workflow_changes={"roles": {"R08": {"name": "不得写入"}}}, duty_changes=changes)
+    editor.tool("update_airport_model", revision=result["revision"], status=422,
+                workflow_changes={"nodes": {"05": {"participants": {}}}}, duty_changes={"05": {"R08": "冲突"}})
+    assert editor.tool("get_airport_model")["model"] == result["model"]
+    updated = editor.tool("update_airport_model", revision=result["revision"], duty_changes={"05": {"R08": "复核"}})
+    assert updated["model"]["workflow"]["nodes"][4]["participants"] == {**duties["05"], "R08": "复核"}
+    removed = editor.tool("update_airport_model", revision=updated["revision"], workflow_changes={"roles": {"R19": None}},
+                          duty_changes={"05": {"R19": None}, "14": {"R19": None}})
+    assert len(removed["model"]["workflow"]["roles"]) == 18
+    assert all("R19" not in node["participants"] for node in removed["model"]["workflow"]["nodes"])

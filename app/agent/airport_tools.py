@@ -14,6 +14,7 @@ from app.airport.store import AirportBatchRecord, AirportRole, AirportRun, model
 from app.model import StrictModel
 from app.simulation.airport import AirportModel, AirportResult
 from app.simulation.management import AirportManagementRole
+from app.simulation.workflow import INSTANT, PORTS, PREFLIGHT
 
 TOOLS_BY_ROLE: dict[AirportRole, tuple[str, ...]] = {
     "model_development": ("get_airport_model", "update_airport_model"),
@@ -30,6 +31,10 @@ class EditModel(StrictModel):
     changes: dict[str, Any] = Field(default_factory=dict)
     task_changes: dict[str, dict[str, Any]] = Field(default_factory=dict)
     aircraft_changes: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    workflow_changes: dict[
+        Literal["nodes", "edges", "roles", "lanes", "phases"], dict[str, dict[str, Any] | None]
+    ] = Field(default_factory=dict)
+    duty_changes: dict[str, dict[str, str | None]] = Field(default_factory=dict)
     add_management_roles: list[AirportManagementRole] = Field(default_factory=list)
     management_role_changes: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
@@ -82,6 +87,42 @@ def _patch_entities(entities: list[dict], changes: dict[str, dict[str, Any]], la
         by_id[entity_id].update(fields)
 
 
+def _edit_workflow(data: dict, request: EditModel) -> None:
+    if not (request.workflow_changes or request.duty_changes):
+        return
+    if "workflow" in request.changes or not data["workflow"]:
+        raise HTTPException(status_code=422, detail="局部编辑需要现有流程，且不能同时整组替换 workflow。")
+    for group, changes in request.workflow_changes.items():
+        items = {item["id"]: item for item in data["workflow"][group]}
+        for key, patch in changes.items():
+            if patch is None:
+                if key not in items:
+                    raise HTTPException(status_code=422, detail=f"无法删除不存在的 {group}/{key}")
+                del items[key]
+            else:
+                if "id" in patch:
+                    raise HTTPException(status_code=422, detail="流程编号由修改键指定，不可在字段中重写。")
+                items.setdefault(key, {"id": key}).update(patch)
+        data["workflow"][group] = list(items.values())
+    nodes = {node["id"]: node for node in data["workflow"]["nodes"]}
+    roles = {role["id"] for role in data["workflow"]["roles"]}
+    for node_id, changes in request.duty_changes.items():
+        if node_id not in nodes or not changes:
+            raise HTTPException(status_code=422, detail=f"小阶段 {node_id} 不存在或未指定岗位。")
+        if "participants" in (request.workflow_changes.get("nodes", {}).get(node_id) or {}):
+            raise HTTPException(status_code=422, detail=f"小阶段 {node_id} 不能同时整组替换分工和按岗位修改职责。")
+        participants = nodes[node_id].setdefault("participants", {})
+        for role_id, action in changes.items():
+            if action is None:
+                if role_id not in participants:
+                    raise HTTPException(status_code=422, detail=f"小阶段 {node_id} 没有岗位 {role_id} 的职责。")
+                del participants[role_id]
+            elif role_id not in roles:
+                raise HTTPException(status_code=422, detail=f"小阶段 {node_id} 引用了不存在的岗位 {role_id}。")
+            else:
+                participants[role_id] = action
+
+
 def _run_summary(run: AirportBatchRecord | AirportRun) -> dict[str, Any]:
     summary = {"id": run.id, "created_at": run.created_at, "end": run.scenario.end}
     if isinstance(run, AirportBatchRecord):
@@ -106,10 +147,29 @@ class AirportTools:
 
     def model(self) -> dict[str, Any]:
         model, _, _ = self.workspace.store.settings(self.workspace.id)
-        return {"model": model, "revision": model_revision(model), "schema": AirportModel.model_json_schema()}
+        return {
+            "model": model, "revision": model_revision(model), "schema": AirportModel.model_json_schema(),
+            "workflow_contract": {
+                "duties": (
+                    "横向岗位列按 roles 排列，纵向按 phases 分组，每个 node 是一个小阶段，按 row 升序，同序按数组顺序。"
+                    "workflow_changes.roles 修改岗位 name 和 responsibility。仅修改交叉格时用顶层 duty_changes，"
+                    "按小阶段编号、岗位编号指定职责文字，null 清空单格。删除岗位时须同时清空它的全部分工。"
+                ),
+                "ports": PORTS,
+                "instant": sorted(INSTANT),
+                "can_hold": sorted(PREFLIGHT),
+                "rules": (
+                    "ports 按 op 给出各出口必须抵达的操作，每种内置操作各一个。途中可插入多个 step，"
+                    "step 从 next 继续，禁止步骤环路。instant 不可延时，can_hold 可改到 hold 等待超期。"
+                    "边按数组顺序首个满足全部 when 的条件分流，必须保留一个无条件出口。info 只汇总到 review。"
+                    "support 到 join 途中可用有条件边返回 support 返工，support_round 是该机该次绑定已完成的保障次数。"
+                    "select_by 仅用于 assign，allow_deferral 仅用于 check，service_mode 仅用于 service。"
+                ),
+            },
+        }
 
     async def update_model(self, request: EditModel) -> dict[str, Any]:
-        if not (request.changes or request.task_changes or request.aircraft_changes
+        if not (request.changes or request.workflow_changes or request.duty_changes or request.task_changes or request.aircraft_changes
                 or request.add_management_roles or request.management_role_changes):
             raise HTTPException(status_code=422, detail="请提供需要修改的模型参数。")
         model, _, _ = await run_in_threadpool(self.workspace.store.settings, self.workspace.id)
@@ -127,7 +187,10 @@ class AirportTools:
             if "management_roles" in request.changes:
                 raise HTTPException(status_code=422, detail="同一次修改中，管理岗位只能整组替换或追加。")
             data["management_roles"].extend(role.model_dump() for role in request.add_management_roles)
+        _edit_workflow(data, request)
         updated = AirportModel.model_validate(data)
+        if model.workflow and model.workflow.nodes and not (updated.workflow and updated.workflow.nodes):
+            raise HTTPException(status_code=422, detail="不能用纯文字流程覆盖已应用的执行图，请保留泳道、节点和连线。")
         await self.workspace.apply_model(updated, request.revision)
         return {"model": updated, "revision": model_revision(updated)}
 

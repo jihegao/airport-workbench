@@ -1,5 +1,5 @@
 import { useState } from "react";
-import AirportPanel from "./components/AirportPanel";
+import AirportProjects from "./components/AirportProjects";
 
 const views = [
   ["model", "建模"],
@@ -41,7 +41,7 @@ export default function App() {
 
   return (
     <div className="app-shell" data-view="airport">
-      <AirportPanel activeView={activeView} navigation={navigation} />
+      <AirportProjects activeView={activeView} navigation={navigation} />
     </div>
   );
 }

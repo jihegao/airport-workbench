@@ -1,0 +1,205 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1230" height="1414" viewBox="0 0 1230 1414" role="img" aria-labelledby="title desc">
+<title id="title">训练飞行机务保障流程 · 岗位融入任务、飞机、保障三条泳道</title>
+<desc id="desc">设计讨论稿。由任务提出需求，为每架飞机建立保障作业，逐机回报，在任务上判断齐套。飞行结束后分别记录任务结果与飞机保障状态。讲评汇总记录，不阻塞飞机回到可用机群。</desc>
+<style>
+text{font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#1b3444}
+.num{font-family:"SF Mono",Menlo,monospace}
+</style>
+<defs>
+<marker id="main" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#315670"/></marker>
+<marker id="warn" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#ae5413"/></marker>
+<marker id="info" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#607988"/></marker>
+</defs>
+<rect x="0" y="0" width="1230" height="1414" rx="0" fill="#fff" stroke="none"/>
+<text x="36" y="50" font-size="32" font-weight="700" style="fill:#142f43" text-anchor="start" class="">训练飞行机务保障流程</text>
+<text x="36" y="87" font-size="17" font-weight="450" style="fill:#516a77" text-anchor="start" class="">岗位跟随业务节点，按任务、机号和作业追踪交接。岗位分工为仿真假设，待确认。</text>
+<text x="1194" y="46" font-size="17" font-weight="550" style="fill:#516a77" text-anchor="end" class="">方案讨论稿   /   01</text>
+<path d="M819 82h28" stroke="#315670" fill="none" stroke-linejoin="round" stroke-width="2.4" marker-end="url(#main)"/>
+<text x="855" y="87" font-size="15" font-weight="450" style="fill:#516a77" text-anchor="start" class="">业务流转</text>
+<path d="M957 82h28" stroke="#ae5413" fill="none" stroke-linejoin="round" stroke-width="2.4" marker-end="url(#warn)"/>
+<text x="993" y="87" font-size="15" font-weight="450" style="fill:#516a77" text-anchor="start" class="">异常分支</text>
+<path d="M1095 82h28" stroke="#607988" fill="none" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="5 5" marker-end="url(#info)"/>
+<text x="1131" y="87" font-size="15" font-weight="450" style="fill:#516a77" text-anchor="start" class="">信息汇总</text>
+<rect x="16" y="113" width="378" height="1217" rx="10" fill="#edf3fb" stroke="none"/>
+<rect x="16" y="113" width="378" height="56" rx="8" fill="#295b9a" stroke="none"/>
+<text x="36" y="149" font-size="23" font-weight="650" style="fill:#fff" text-anchor="start" class="">任务</text>
+<text x="373" y="148" font-size="17" font-weight="450" style="fill:#fff" text-anchor="end" class="">按任务汇总</text>
+<rect x="426" y="113" width="378" height="1217" rx="10" fill="#e7f5f2" stroke="none"/>
+<rect x="426" y="113" width="378" height="56" rx="8" fill="#08766c" stroke="none"/>
+<text x="446" y="149" font-size="23" font-weight="650" style="fill:#fff" text-anchor="start" class="">飞机</text>
+<text x="783" y="148" font-size="17" font-weight="450" style="fill:#fff" text-anchor="end" class="">按机号跟踪</text>
+<rect x="836" y="113" width="378" height="1217" rx="10" fill="#f1eef9" stroke="none"/>
+<rect x="836" y="113" width="378" height="56" rx="8" fill="#66529a" stroke="none"/>
+<text x="856" y="149" font-size="23" font-weight="650" style="fill:#fff" text-anchor="start" class="">保障</text>
+<text x="1193" y="148" font-size="17" font-weight="450" style="fill:#fff" text-anchor="end" class="">按作业排程</text>
+<rect x="0" y="180" width="1230" height="42" rx="0" fill="#e7edf0" stroke="none"/>
+<text x="36" y="208" font-size="16" font-weight="600" style="fill:#516a77" text-anchor="start" class="num">01</text>
+<text x="78" y="208" font-size="19" font-weight="650" style="fill:#315670" text-anchor="start" class="">预先机务准备阶段</text>
+<g id="n01">
+<rect x="36" y="241" width="338" height="144" rx="10" fill="white" stroke="#c5d4dd"/>
+<text x="54" y="272" font-size="17" font-weight="650" style="fill:#295b9a" text-anchor="start" class="num">01</text>
+<text x="92" y="273" font-size="21" font-weight="650" style="fill:#295b9a" text-anchor="start" class="">登记任务需求</text>
+<text x="54" y="303" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">计划助理整理架数、能力和派飞窗口</text>
+<text x="54" y="329" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">机务总值班员核对任务保障需求</text>
+<path d="M54 349L356 349" stroke="#d4dfe4" fill="none"/>
+<text x="54" y="373" font-size="15.5" font-weight="550" style="fill:#295b9a" text-anchor="start" class="">形成每项任务的配机需求</text>
+</g>
+<g id="n02">
+<rect x="446" y="241" width="338" height="144" rx="10" fill="white" stroke="#c5d4dd"/>
+<text x="464" y="272" font-size="17" font-weight="650" style="fill:#08766c" text-anchor="start" class="num">02</text>
+<text x="502" y="273" font-size="21" font-weight="650" style="fill:#08766c" text-anchor="start" class="">匹配并锁定飞机</text>
+<text x="464" y="303" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">专业主任核对任务所需能力</text>
+<text x="464" y="329" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">调度员核对可用机号与需求数量</text>
+<path d="M464 349L766 349" stroke="#d4dfe4" fill="none"/>
+<text x="464" y="373" font-size="15.5" font-weight="550" style="fill:#08766c" text-anchor="start" class="">数量不足时等待，满足后按机派工</text>
+</g>
+<g id="n03">
+<rect x="856" y="241" width="338" height="144" rx="10" fill="white" stroke="#c5d4dd"/>
+<text x="874" y="272" font-size="17" font-weight="650" style="fill:#66529a" text-anchor="start" class="num">03</text>
+<text x="912" y="273" font-size="21" font-weight="650" style="fill:#66529a" text-anchor="start" class="">按机编排保障作业</text>
+<text x="874" y="303" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">机务中队长统筹班组和设备</text>
+<text x="874" y="329" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">专业排长分配各专业工序</text>
+<path d="M874 349L1176 349" stroke="#d4dfe4" fill="none"/>
+<text x="874" y="373" font-size="15.5" font-weight="550" style="fill:#66529a" text-anchor="start" class="">资源满足且能在窗口内完成才预约</text>
+</g>
+<path d="M375 314h68" stroke="#315670" fill="none" stroke-linejoin="round" stroke-width="2.4" marker-end="url(#main)"/>
+<text x="410" y="303" font-size="14" font-weight="550" style="fill:#315670" text-anchor="middle" class="">需求</text>
+<path d="M785 314h68" stroke="#315670" fill="none" stroke-linejoin="round" stroke-width="2.4" marker-end="url(#main)"/>
+<text x="820" y="303" font-size="14" font-weight="550" style="fill:#315670" text-anchor="middle" class="">机号</text>
+<rect x="0" y="405" width="1230" height="42" rx="0" fill="#e7edf0" stroke="none"/>
+<text x="36" y="433" font-size="16" font-weight="600" style="fill:#516a77" text-anchor="start" class="num">02</text>
+<text x="78" y="433" font-size="19" font-weight="650" style="fill:#315670" text-anchor="start" class="">直接准备阶段</text>
+<g id="n04">
+<rect x="856" y="466" width="338" height="192" rx="10" fill="white" stroke="#c5d4dd"/>
+<text x="874" y="497" font-size="17" font-weight="650" style="fill:#66529a" text-anchor="start" class="num">04</text>
+<text x="912" y="498" font-size="21" font-weight="650" style="fill:#66529a" text-anchor="start" class="">执行保障工序</text>
+<text x="874" y="528" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">机组负责人接收作业并协调分工</text>
+<text x="874" y="554" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">机组成员执行工序、报告完成情况</text>
+<text x="874" y="580" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">专业师处理技术疑问</text>
+<text x="874" y="606" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">质量控制员核对作业记录</text>
+<path d="M874 622L1176 622" stroke="#d4dfe4" fill="none"/>
+<text x="874" y="646" font-size="15.5" font-weight="550" style="fill:#66529a" text-anchor="start" class="">逐机回报作业完成情况</text>
+</g>
+<g id="n05">
+<rect x="446" y="466" width="338" height="192" rx="10" fill="white" stroke="#c5d4dd"/>
+<text x="464" y="497" font-size="17" font-weight="650" style="fill:#08766c" text-anchor="start" class="num">05</text>
+<text x="502" y="498" font-size="21" font-weight="650" style="fill:#08766c" text-anchor="start" class="">汇总单机准备状态</text>
+<text x="464" y="528" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">专项质量检验人员提供专项检查记录</text>
+<text x="464" y="554" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">跑道端检查员提供现场反馈（待定）</text>
+<text x="464" y="580" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">起飞线值班员汇总本机准备情况</text>
+<path d="M464 622L766 622" stroke="#d4dfe4" fill="none"/>
+<text x="464" y="646" font-size="15.5" font-weight="550" style="fill:#08766c" text-anchor="start" class="">每架飞机分别回报，保留未就绪原因</text>
+</g>
+<g id="n06">
+<rect x="36" y="466" width="338" height="192" rx="10" fill="white" stroke="#c5d4dd"/>
+<text x="54" y="497" font-size="17" font-weight="650" style="fill:#295b9a" text-anchor="start" class="num">06</text>
+<text x="92" y="498" font-size="21" font-weight="650" style="fill:#295b9a" text-anchor="start" class="">所需飞机是否全部就绪？</text>
+<text x="54" y="528" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">调度员核对各机状态和剩余时间</text>
+<text x="54" y="554" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">机务总值班员跟踪缺口与任务结果</text>
+<text x="54" y="580" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">未齐套则等待，窗口关闭则记超期</text>
+<path d="M54 622L356 622" stroke="#d4dfe4" fill="none"/>
+<text x="54" y="646" font-size="15.5" font-weight="550" style="fill:#295b9a" text-anchor="start" class="">全部满足派飞条件后进入飞行</text>
+</g>
+<path d="M1025 385V462" stroke="#315670" fill="none" stroke-linejoin="round" stroke-width="2.4" marker-end="url(#main)"/>
+<path d="M855 565h-68" stroke="#315670" fill="none" stroke-linejoin="round" stroke-width="2.4" marker-end="url(#main)"/>
+<text x="820" y="554" font-size="14" font-weight="550" style="fill:#315670" text-anchor="middle" class="">回报</text>
+<path d="M445 565h-68" stroke="#315670" fill="none" stroke-linejoin="round" stroke-width="2.4" marker-end="url(#main)"/>
+<text x="410" y="554" font-size="14" font-weight="550" style="fill:#315670" text-anchor="middle" class="">逐机</text>
+<rect x="0" y="679" width="1230" height="42" rx="0" fill="#e7edf0" stroke="none"/>
+<text x="36" y="707" font-size="16" font-weight="600" style="fill:#516a77" text-anchor="start" class="num">03</text>
+<text x="78" y="707" font-size="19" font-weight="650" style="fill:#315670" text-anchor="start" class="">飞行实施阶段</text>
+<path d="M308 658V737" stroke="#315670" fill="none" stroke-linejoin="round" stroke-width="2.4" marker-end="url(#main)"/>
+<text x="320" y="704" font-size="14" font-weight="550" style="fill:#315670" text-anchor="start" class="">满足</text>
+<g id="n07">
+<rect x="36" y="740" width="338" height="150" rx="10" fill="white" stroke="#c5d4dd"/>
+<text x="54" y="771" font-size="17" font-weight="650" style="fill:#295b9a" text-anchor="start" class="num">07</text>
+<text x="92" y="772" font-size="21" font-weight="650" style="fill:#295b9a" text-anchor="start" class="">跟踪已派飞任务</text>
+<text x="54" y="802" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">塔台航空机务值班员传递飞行动态</text>
+<text x="54" y="828" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">调度员关联任务与本次出动机号</text>
+<path d="M54 854L356 854" stroke="#d4dfe4" fill="none"/>
+<text x="54" y="878" font-size="15.5" font-weight="550" style="fill:#295b9a" text-anchor="start" class="">任务进入执行中，等待结果回写</text>
+</g>
+<g id="n08">
+<rect x="446" y="740" width="338" height="150" rx="10" fill="white" stroke="#c5d4dd"/>
+<text x="464" y="771" font-size="17" font-weight="650" style="fill:#08766c" text-anchor="start" class="num">08</text>
+<text x="502" y="772" font-size="21" font-weight="650" style="fill:#08766c" text-anchor="start" class="">监控飞行状态</text>
+<text x="464" y="802" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">综合监控人员关联机号和异常信息</text>
+<text x="464" y="828" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">专业师协助识别故障影响范围</text>
+<path d="M464 854L766 854" stroke="#d4dfe4" fill="none"/>
+<text x="464" y="878" font-size="15.5" font-weight="550" style="fill:#08766c" text-anchor="start" class="">正常返场转飞后检查，故障机单独转出</text>
+</g>
+<g id="n09">
+<rect x="856" y="740" width="338" height="150" rx="10" fill="#fffbf4" stroke="#e0b68a"/>
+<text x="874" y="771" font-size="17" font-weight="650" style="fill:#ae5413" text-anchor="start" class="num">09</text>
+<text x="912" y="772" font-size="21" font-weight="650" style="fill:#ae5413" text-anchor="start" class="">异常联络与维修</text>
+<text x="874" y="802" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">抢救车值班员按需反馈应急保障状态</text>
+<text x="874" y="828" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">专业排长协调维修，质量控制员跟踪验收</text>
+<path d="M874 854L1176 854" stroke="#d4dfe4" fill="none"/>
+<text x="874" y="878" font-size="15.5" font-weight="550" style="fill:#ae5413" text-anchor="start" class="">故障机走维修验收路径，恢复后回到 02</text>
+</g>
+<path d="M375 814h68" stroke="#315670" fill="none" stroke-linejoin="round" stroke-width="2.4" marker-end="url(#main)"/>
+<text x="410" y="803" font-size="14" font-weight="550" style="fill:#315670" text-anchor="middle" class="">出动</text>
+<path d="M785 814h68" stroke="#ae5413" fill="none" stroke-linejoin="round" stroke-width="2.4" marker-end="url(#warn)"/>
+<text x="820" y="803" font-size="14" font-weight="550" style="fill:#ae5413" text-anchor="middle" class="">故障</text>
+<rect x="0" y="912" width="1230" height="42" rx="0" fill="#e7edf0" stroke="none"/>
+<text x="36" y="940" font-size="16" font-weight="600" style="fill:#516a77" text-anchor="start" class="num">04</text>
+<text x="78" y="940" font-size="19" font-weight="650" style="fill:#315670" text-anchor="start" class="">飞行后讲评阶段</text>
+<path d="M308 890V970" stroke="#315670" fill="none" stroke-linejoin="round" stroke-width="2.4" marker-end="url(#main)"/>
+<path d="M615 890V970" stroke="#315670" fill="none" stroke-linejoin="round" stroke-width="2.4" marker-end="url(#main)"/>
+<text x="320" y="938" font-size="14" font-weight="550" style="fill:#315670" text-anchor="start" class="">飞行结束</text>
+<text x="627" y="938" font-size="14" font-weight="550" style="fill:#315670" text-anchor="start" class="">正常返场机</text>
+<g id="n10">
+<rect x="36" y="973" width="338" height="156" rx="10" fill="white" stroke="#c5d4dd"/>
+<text x="54" y="1004" font-size="17" font-weight="650" style="fill:#295b9a" text-anchor="start" class="num">10</text>
+<text x="92" y="1005" font-size="21" font-weight="650" style="fill:#295b9a" text-anchor="start" class="">汇总任务结果</text>
+<text x="54" y="1035" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">计划助理核对计划与实际出动情况</text>
+<text x="54" y="1061" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">调度员归集完成、中断及超期原因</text>
+<path d="M54 1093L356 1093" stroke="#d4dfe4" fill="none"/>
+<text x="54" y="1117" font-size="15.5" font-weight="550" style="fill:#295b9a" text-anchor="start" class="">超期任务直接记入结果，跳过飞行</text>
+</g>
+<g id="n11">
+<rect x="446" y="973" width="338" height="156" rx="10" fill="white" stroke="#c5d4dd"/>
+<text x="464" y="1004" font-size="17" font-weight="650" style="fill:#08766c" text-anchor="start" class="num">11</text>
+<text x="502" y="1005" font-size="21" font-weight="650" style="fill:#08766c" text-anchor="start" class="">逐机记录飞后检查</text>
+<text x="464" y="1035" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">机组负责人汇集检查结果</text>
+<text x="464" y="1061" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">专业师核对故障记录与处置状态</text>
+<path d="M464 1093L766 1093" stroke="#d4dfe4" fill="none"/>
+<text x="464" y="1117" font-size="15.5" font-weight="550" style="fill:#08766c" text-anchor="start" class="">按模型判定维修、递延或继续保障</text>
+</g>
+<g id="n12">
+<rect x="856" y="973" width="338" height="156" rx="10" fill="white" stroke="#c5d4dd"/>
+<text x="874" y="1004" font-size="17" font-weight="650" style="fill:#66529a" text-anchor="start" class="num">12</text>
+<text x="912" y="1005" font-size="21" font-weight="650" style="fill:#66529a" text-anchor="start" class="">确定后续保障</text>
+<text x="874" y="1035" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">机务中队长协调维修与到期维护</text>
+<text x="874" y="1061" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">机组成员完成再次出动准备或收尾</text>
+<path d="M874 1093L1176 1093" stroke="#d4dfe4" fill="none"/>
+<text x="874" y="1117" font-size="15.5" font-weight="550" style="fill:#66529a" text-anchor="start" class="">工作未完成时，飞机保持不可用</text>
+</g>
+<path d="M785 1053h68" stroke="#315670" fill="none" stroke-linejoin="round" stroke-width="2.4" marker-end="url(#main)"/>
+<text x="820" y="1042" font-size="14" font-weight="550" style="fill:#315670" text-anchor="middle" class="">处置</text>
+<path d="M205 1129V1175" stroke="#607988" fill="none" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="5 5" marker-end="url(#info)"/>
+<path d="M615 1129V1175" stroke="#607988" fill="none" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="5 5" marker-end="url(#info)"/>
+<path d="M936 1129V1153H748V1175" stroke="#607988" fill="none" stroke-linejoin="round" stroke-width="2.4" stroke-dasharray="5 5" marker-end="url(#info)"/>
+<path d="M1062 1129V1175" stroke="#315670" fill="none" stroke-linejoin="round" stroke-width="2.4" marker-end="url(#main)"/>
+<g id="n13">
+<rect x="36" y="1178" width="748" height="137" rx="10" fill="white" stroke="#c5d4dd"/>
+<text x="54" y="1209" font-size="17" font-weight="650" style="fill:#295b9a" text-anchor="start" class="num">13</text>
+<text x="92" y="1210" font-size="21" font-weight="650" style="fill:#295b9a" text-anchor="start" class="">组织讲评，记录待跟进事项</text>
+<text x="54" y="1240" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">机务总值班员汇总任务结果，质量控制值班员归纳质量问题，安全监察员记录风险</text>
+<text x="54" y="1266" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">计划助理关联原任务、机号及作业，标出未完成事项和后续跟进岗位</text>
+<path d="M54 1279L766 1279" stroke="#d4dfe4" fill="none"/>
+<text x="54" y="1303" font-size="15.5" font-weight="550" style="fill:#295b9a" text-anchor="start" class="">讲评读取记录，不占用班组，也不延迟飞机恢复可用</text>
+</g>
+<g id="n14">
+<rect x="856" y="1178" width="338" height="137" rx="10" fill="white" stroke="#c5d4dd"/>
+<text x="874" y="1209" font-size="17" font-weight="650" style="fill:#66529a" text-anchor="start" class="num">14</text>
+<text x="912" y="1210" font-size="21" font-weight="650" style="fill:#66529a" text-anchor="start" class="">回传保障完成状态</text>
+<text x="874" y="1240" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">机组负责人报告单机作业完成</text>
+<text x="874" y="1266" font-size="16.5" font-weight="450" style="fill:#1b3444" text-anchor="start" class="">调度员同步机群状态</text>
+<path d="M874 1279L1176 1279" stroke="#d4dfe4" fill="none"/>
+<text x="874" y="1303" font-size="15.5" font-weight="550" style="fill:#66529a" text-anchor="start" class="">飞机恢复可用，返回 02 重新配机</text>
+</g>
+<text x="36" y="1360" font-size="17" font-weight="650" style="fill:#315670" text-anchor="start" class="">读图提示</text>
+<text x="141" y="1360" font-size="17" font-weight="450" style="fill:#516a77" text-anchor="start" class="">同一任务可关联多架飞机，每架飞机分别走 03–05。任务结果和飞机恢复可用的时间可以不同。</text>
+<text x="141" y="1390" font-size="16" font-weight="450" style="fill:#516a77" text-anchor="start" class="">图中岗位动作不代表已发生的仿真事件，不新增审批、耗时或人员占用。</text>
+</svg>

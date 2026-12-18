@@ -11,7 +11,7 @@
 ```sh
 python -m app.simulation.airport examples/airport_operations.json > /tmp/airport-operations.json
 cmp /tmp/airport-operations.json verification/airport-operations/trace.json
-python -m pytest tests/test_airport_operations.py tests/test_simulation_runtime.py
+python -m pytest tests/test_airport_operations.py tests/test_airport_workflow.py
 ```
 
 [输入](../../examples/airport_operations.json)包含两架飞机、同在第 0 分钟到达的两条任务记录和一个班组。[事件轨迹](trace.json)为命令实跑输出，`seq` 区分同一时刻的事件顺序。
@@ -30,4 +30,4 @@ python -m pytest tests/test_airport_operations.py tests/test_simulation_runtime.
 
 ## 4. 维修验收及恢复
 
-第 1 分钟发现故障，第 2 分钟开修，第 6 分钟维修完成并开始验收，第 7 分钟验收合格后恢复可用。第 12 分钟运输任务完成，样例结束时两项任务完成、两架飞机可用、班组空闲。共记录 36 条事件。
+第 1 分钟发现故障，第 2 分钟开修，第 6 分钟维修完成并开始验收，第 7 分钟验收合格后恢复可用。第 12 分钟运输任务完成，样例结束时两项任务完成、两架飞机可用、班组空闲。共记录 59 条事件，包括原有 36 条业务事件及流程交接和讲评记录。

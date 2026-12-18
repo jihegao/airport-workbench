@@ -42,7 +42,8 @@ async function request(path, options = {}, select = (payload) => payload) {
 const authorize = (token) => ({ Authorization: `Bearer ${token}` });
 
 export const api = {
-  createAirportWorkspace: () => request("/api/airport/workspaces", { method: "POST" }),
+  createAirportWorkspace: (template = "training") => request(`/api/airport/workspaces?template=${encodeURIComponent(template)}`, { method: "POST" }),
+  copyAirportWorkspace: (token) => request("/api/airport/workspaces/copy", { method: "POST", headers: authorize(token) }),
   restoreAirportWorkspace: (token) => request("/api/airport/workspaces/current", { headers: authorize(token) }),
   listAirportRuns: (token) => request("/api/airport/runs", { headers: authorize(token) }),
   deleteAirportHistory: (token, id) => request(`/api/airport/history/${encodeURIComponent(id)}`, {
