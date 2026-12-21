@@ -129,6 +129,7 @@
       {
         "id": "01",
         "name": "登记任务需求",
+        "block_role": "R02",
         "phase": "P1",
         "lane": "task",
         "row": 1,
@@ -142,6 +143,7 @@
       {
         "id": "02",
         "name": "匹配并锁定飞机",
+        "block_role": "R03",
         "phase": "P1",
         "lane": "aircraft",
         "row": 1,
@@ -156,6 +158,7 @@
       {
         "id": "03",
         "name": "按机编排保障作业",
+        "block_role": "R07",
         "phase": "P1",
         "lane": "support",
         "row": 1,
@@ -169,6 +172,7 @@
       {
         "id": "04",
         "name": "执行保障工序",
+        "block_role": "R13",
         "phase": "P2",
         "lane": "support",
         "row": 1,
@@ -184,6 +188,7 @@
       {
         "id": "05",
         "name": "汇总单机准备状态",
+        "block_role": "R08",
         "phase": "P2",
         "lane": "aircraft",
         "row": 1,
@@ -198,6 +203,7 @@
       {
         "id": "06",
         "name": "所需飞机是否全部就绪？",
+        "block_role": "R02",
         "phase": "P2",
         "lane": "task",
         "row": 1,
@@ -211,6 +217,7 @@
       {
         "id": "07",
         "name": "跟踪已派飞任务",
+        "block_role": "R06",
         "phase": "P3",
         "lane": "task",
         "row": 1,
@@ -224,6 +231,7 @@
       {
         "id": "08",
         "name": "监控飞行状态",
+        "block_role": "R11",
         "phase": "P3",
         "lane": "aircraft",
         "row": 1,
@@ -237,6 +245,7 @@
       {
         "id": "09",
         "name": "异常联络与维修",
+        "block_role": "R12",
         "phase": "P3",
         "lane": "support",
         "row": 1,
@@ -251,6 +260,7 @@
       {
         "id": "10",
         "name": "汇总任务结果",
+        "block_role": "R05",
         "phase": "P4",
         "lane": "task",
         "row": 1,
@@ -264,6 +274,7 @@
       {
         "id": "11",
         "name": "逐机记录飞后检查",
+        "block_role": "R13",
         "phase": "P4",
         "lane": "aircraft",
         "row": 1,
@@ -278,6 +289,7 @@
       {
         "id": "12",
         "name": "确定后续保障",
+        "block_role": "R07",
         "phase": "P4",
         "lane": "support",
         "row": 1,
@@ -292,6 +304,7 @@
       {
         "id": "13",
         "name": "组织讲评",
+        "block_role": "R01",
         "phase": "P4",
         "lane": "task",
         "row": 2,
@@ -307,6 +320,7 @@
       {
         "id": "14",
         "name": "回传保障完成状态",
+        "block_role": "R06",
         "phase": "P4",
         "lane": "support",
         "row": 2,

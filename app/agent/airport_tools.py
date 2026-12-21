@@ -99,6 +99,10 @@ def _edit_workflow(data: dict, request: EditModel) -> None:
             data["workflow"] = edit_stages(AirportWorkflow.model_validate(data["workflow"]), request.stage_edits).model_dump()
         except StageEditError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    removed = {key for key, patch in request.workflow_changes.get("roles", {}).items() if patch is None}
+    for node in data["workflow"]["nodes"]:
+        if node["block_role"] in removed:
+            node["block_role"] = None
     for group, changes in request.workflow_changes.items():
         items = {item["id"]: item for item in data["workflow"][group]}
         for key, patch in changes.items():
@@ -170,6 +174,8 @@ class AirportTools:
                 "duties": (
                     "岗位按 roles 排列，阶段按 phases 排列。每个 node 是一个小阶段，同阶段按 row 升序，同序按数组顺序。"
                     "行列可对调，按当前画布方向理解位置，引用岗位和小阶段时使用编号。"
+                    "每个小阶段只有一个流程块。workflow_changes.nodes 下的 block_role 指定流程块所在的岗位格，连线跟随。"
+                    "null 按 roles 顺序自动选第一个有职责的岗位，无分工时放在未定位区。删除所在岗位后恢复自动定位。"
                     "workflow_changes.roles 修改岗位 name 和 responsibility。仅修改交叉格时用顶层 duty_changes，"
                     "按小阶段编号、岗位编号指定职责文字，null 清空单格。删除岗位时须同时清空它的全部分工。"
                 ),

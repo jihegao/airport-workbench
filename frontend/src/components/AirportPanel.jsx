@@ -677,6 +677,7 @@ export default function AirportPanel({ activeView, navigation, project, projectC
     const prompt = [
       `为对象 ${object.kind} / ${object.id} 拟定参数草稿。`,
       ...(role ? [`小阶段和岗位为 ${target}（${role.id}），岗位总体职责为「${role.responsibility}」。只填写该岗位在此小阶段的 action 文字，清空用空字符串。`] : []),
+      ...(object.kind === "flow" ? [`block_role 仅控制流程块显示位置，可选岗位为 ${JSON.stringify(model.workflow.roles.map(({ id, name }) => [id, name]))}，自动定位填 null。`] : []),
       ...(object.kind === "flow-role" ? ["name 是流程岗位名称，responsibility 是跨小阶段的总体职责。"] : []),
       `根据以下当前参数和用户要求工作：${JSON.stringify(parameters)}`,
       "返回恰好一个 JSON 代码块，内容为仅包含要修改字段的 JSON 对象。保留字段名和类型，不修改其他对象。值必须满足机场模型的约束。",

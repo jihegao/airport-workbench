@@ -68,7 +68,7 @@ export function objectParameters(scenario, { kind, id, roleId }) {
   }
   if (kind === "flow") {
     const node = scenario.workflow.nodes.find((n) => n.id === id);
-    const params = { name: node.name, detail: node.detail };
+    const params = { name: node.name, detail: node.detail, block_role: node.block_role ?? null };
     if (["step", "repair", "support"].includes(node.op)) params.minutes = node.minutes;
     if (node.op === "assign") params.select_by = node.select_by;
     if (node.op === "check") params.allow_deferral = node.allow_deferral;
@@ -449,9 +449,9 @@ export function removeWorkflowRole(scenario, id) {
   const { workflow } = scenario;
   const roles = workflow.roles.filter((role) => role.id !== id);
   const nodes = workflow.nodes.map((node) => {
-    if (!Object.hasOwn(node.participants, id)) return node;
+    if (!Object.hasOwn(node.participants, id) && node.block_role !== id) return node;
     const { [id]: removed, ...participants } = node.participants;
-    return { ...node, participants };
+    return { ...node, participants, ...(node.block_role === id && { block_role: null }) };
   });
   return { ...scenario, workflow: { ...workflow, roles, nodes } };
 }
