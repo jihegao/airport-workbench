@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import AirportAgent from "./AirportAgent";
 import AirportWorkflow from "./AirportWorkflow";
 import { operationOwners } from "./workflowStages";
@@ -367,7 +367,7 @@ function LogicView({ scenario, inspected, selectedRole, selectedPhase, activeRol
   );
 }
 
-export default function AirportPanel({ activeView, navigation, project, projectControls }) {
+export default function AirportPanel({ activeView, navigation, project, projectControls, onStaleWorkspace }) {
   const [scenario, setScenario] = useState(null);
   const [tokens, setTokens] = useState(null);
   const [modelDraft, setModelDraft] = useState(null);
@@ -426,7 +426,12 @@ export default function AirportPanel({ activeView, navigation, project, projectC
         setExperiment(workspace.experiment_settings);
       }
     }).catch((failure) => {
-      if (current) setLoadError(failure.message);
+      if (!current) return;
+      if (failure instanceof ApiError && failure.status === 401 && onStaleWorkspace) {
+        onStaleWorkspace().catch((recoverFailure) => { if (current) setLoadError(recoverFailure.message); });
+        return;
+      }
+      setLoadError(failure.message);
     });
     return () => { current = false; };
   }, []);
