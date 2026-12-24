@@ -1,6 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { NumberField, SelectField } from "./AirportProperties";
 import { stageEdges, stageGroups } from "./workflowStages";
+import { workflowPaths } from "./workflowPaths";
 import "./airportWorkflow.css";
 
 const actionNames = {
@@ -26,6 +27,12 @@ export function WorkflowFields({ flow, id, params, edit }) {
   const owned = new Set([id, ...node.operations.map((op) => op.id)]);
   return <>
     <strong>{id} · {actionNames[node.op]}</strong>
+    {roles.size > 0 && <>
+      <SelectField label="流程块所在岗位" value={params.block_role ?? ""}
+        options={[["", "自动 · 首个有职责的岗位"], ...flow.roles.map((r) => [r.id, r.id + " · " + r.name])]}
+        onChange={(value) => edit({ block_role: value || null })} />
+      <p>移动流程块只调整显示位置，岗位职责和执行顺序保持不变。</p>
+    </>}
     <label className="airport-field">执行说明<textarea rows="2" value={params.detail} onChange={(e) => edit({ detail: e.target.value })} /></label>
     {["step", "support", "repair"].includes(node.op) &&
       <NumberField label={node.op === "step" ? "等待时间（分，不占班组）" : "追加班组用时（分）"}
@@ -52,82 +59,57 @@ export function WorkflowFields({ flow, id, params, edit }) {
   </>;
 }
 
-// Adjacent steps connect directly. Branches and returns use the space between
-// the stage and the step numbers, sharing a track only when they don't overlap.
-function edgeTracks(edges, nodes) {
-  const index = new Map(nodes.map((node, i) => [node.id, i]));
-  const tracks = [];
-  const routes = edges.map((edge) => {
-    const a = index.get(edge.source);
-    const b = index.get(edge.target);
-    if (b === a + 1 && edge.port !== "info") return 0;
-    const start = Math.min(a, b);
-    const end = Math.max(a, b);
-    let track = tracks.find((ranges) => ranges.every(([lo, hi]) => hi < start || lo > end));
-    if (!track) {
-      track = [];
-      tracks.push(track);
-    }
-    track.push([start, end]);
-    return tracks.indexOf(track) + 1;
-  });
-  return { routes, width: 10 + tracks.length * 6 };
-}
+const strokes = { main: "#587695", alert: "#b25b1a", info: "#75879d", active: "#2455e5", used: "#08786c" };
 
-const strokes = { main: "#8297aa", alert: "#b25b1a", info: "#8192a4", active: "#2455e5", used: "#08786c" };
-
-function Connections({ board, edges, routes, selected, visited, roleNodes, phasesOnTop }) {
+function Connections({ board, flow, edges, selected, visited, roleNodes, phasesOnTop }) {
   const prefix = useId().replaceAll(":", "");
   const rail = useRef(null);
-  const [boxes, setBoxes] = useState(new Map());
-  useEffect(() => {
+  const [paths, setPaths] = useState([]);
+  useLayoutEffect(() => {
     const table = board.current;
-    const cells = [...table.querySelectorAll("[data-node]")];
+    const blocks = [...table.querySelectorAll(".flow-block")];
     function measure() {
-      // The rail shares the frozen axis with the step headers, so scrolling
-      // moves both endpoints and the SVG together without a scroll handler.
-      const { top, left } = rail.current.getBoundingClientRect();
+      const origin = rail.current.getBoundingClientRect();
+      // The overlay and cells share the same scrolling origin in either orientation.
+      const bounds = (element) => {
+        const rect = element.getBoundingClientRect();
+        const x = [rect.left - origin.left, rect.right - origin.left];
+        const y = [rect.top - origin.top, rect.bottom - origin.top];
+        return phasesOnTop ? [...x, ...y] : [...y, ...x];
+      };
       table.parentElement.style.setProperty("--header", `${table.tHead.offsetHeight}px`);
-      setBoxes(new Map(cells.map((cell) => {
-        const box = cell.querySelector(".flow-index").getBoundingClientRect();
-        return [cell.dataset.node, {
-          left: box.left - left, right: box.right - left, x: box.left - left + box.width / 2,
-          top: box.top - top, bottom: box.bottom - top, y: box.top - top + box.height / 2,
-        }];
-      })));
+      const boxes = new Map(blocks.map((block) => {
+        const [left, right, top, bottom] = bounds(block);
+        const [colStart, colEnd, rowStart, rowEnd] = bounds(block.closest("td"));
+        return [block.dataset.block, { left, right, top, bottom, colStart, colEnd, rowStart, rowEnd,
+          x: (left + right) / 2, y: (top + bottom) / 2 }];
+      }));
+      setPaths(workflowPaths(edges, boxes, phasesOnTop));
     }
     const observer = new ResizeObserver(measure);
     observer.observe(table);
-    cells.forEach((cell) => observer.observe(cell));
+    observer.observe(table.tHead);
+    for (const block of blocks) {
+      observer.observe(block);
+      observer.observe(block.closest("td"));
+    }
     measure();
     return () => observer.disconnect();
-  }, [board, edges, routes.length, phasesOnTop]);
+  }, [board, edges, flow, phasesOnTop]);
   return <div ref={rail} className="flow-rail" aria-hidden="true">
     <svg className="flow-connections">
       <defs>{Object.entries(strokes).map(([kind, color]) => (
-        <marker key={kind} id={prefix + kind} markerWidth="5" markerHeight="5" refX="5" refY="2.5" orient="auto">
+        <marker key={kind} id={prefix + kind} viewBox="0 0 5 5" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" refX="5" refY="2.5" orient="auto">
           <path d="M0 0L5 2.5L0 5Z" fill={color} />
         </marker>
       ))}</defs>
       {edges.map((edge, i) => {
-        const a = boxes.get(edge.source);
-        const b = boxes.get(edge.target);
-        if (!a || !b) return null;
-        const offset = 5 + routes[i] * 6;
-        let path;
-        if (phasesOnTop) {
-          path = !routes[i] ? `M${a.right} ${a.y}H${b.left}`
-            : `M${a.x - 5} ${a.top}V${a.top - offset}H${b.x + 5}V${b.top}`;
-        } else {
-          path = !routes[i] ? `M${a.x} ${a.bottom}V${b.top}`
-            : `M${a.left} ${a.y - 5}H${a.left - offset}V${b.y + 5}H${b.left}`;
-        }
         const active = [edge.source, edge.target].some((id) => selected === id || roleNodes?.has(id));
         const info = edge.port === "info";
         const kind = active ? "active" : visited?.has(edge.id) ? "used" : info ? "info" :
           ["fault", "expired"].includes(edge.port) ? "alert" : "main";
-        return <path key={edge.id} data-edge={edge.id} d={path} opacity={(selected || roleNodes) && !active ? .24 : 1}
-          stroke={strokes[kind]} strokeWidth={active ? 2 : 1.4} fill="none"
+        return <path key={edge.id} data-edge={edge.id} d={paths[i]} opacity={(selected || roleNodes) && !active ? .24 : 1}
+          stroke={strokes[kind]} strokeWidth={active ? 2 : 1.5} strokeLinejoin="round" fill="none"
           strokeDasharray={info ? "4 3" : undefined} markerEnd={`url(#${prefix + kind})`} />;
       })}
     </svg>
@@ -162,15 +144,11 @@ function Step({ node, edges, visits, hit, selected, onSelect }) {
   </button>;
 }
 
-function Duty({ node, phase, role, compact, selected, replay, onSelect, onPreview }) {
-  const action = Object.hasOwn(node.participants, role.id) ? node.participants[role.id] : "";
+function Duty({ node, phase, role, action, compact, selected, replay, onSelect }) {
   const label = `${phase.name} · ${node.id} ${node.name}`;
   const description = `${label} · ${role.name} · ${action || (replay ? "无分工" : "填写职责")}`;
-  const show = compact && action ? () => onPreview({ roleId: role.id, step: node.id }) : undefined;
-  const hide = show && (() => onPreview(null));
   return <button type="button" className="flow-duty" data-step={node.id} data-role={role.id}
-    data-assigned={Boolean(action)} aria-pressed={selected} aria-label={description} title={show ? undefined : description}
-    onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}
+    data-assigned={Boolean(action)} aria-pressed={selected} aria-label={description} title={compact && action ? undefined : description}
     disabled={replay && !action}
     onClick={() => onSelect(replay ? { kind: "flow", id: node.id } : { kind: "flow-duty", id: node.id, roleId: role.id, label })}>
     {action && (compact ?
@@ -232,7 +210,9 @@ export default function AirportWorkflow({
   const roleNodes = role && new Set(flow.nodes.filter((n) => Object.hasOwn(n.participants, roleId)).map((n) => n.id));
   const groups = stageGroups(flow);
   const edges = useMemo(() => stageEdges(flow), [flow.nodes, flow.edges]);
-  const { routes, width } = edgeTracks(edges, groups.flatMap((phase) => phase.steps));
+  const placement = new Map(flow.nodes.map((node) => [node.id, node.block_role ??
+    flow.roles.find((r) => Object.hasOwn(node.participants, r.id))?.id ?? null]));
+  const rows = [...placement.values()].includes(null) ? [...flow.roles, { id: null }] : flow.roles;
   const replay = Boolean(snapshot);
   const hasRoles = flow.roles.length > 0;
   const focusRole = selectedRole ?? role?.id;
@@ -245,7 +225,7 @@ export default function AirportWorkflow({
     const table = board.current;
     const area = table.parentElement;
     const bounds = area.getBoundingClientRect();
-    const top = table.tHead.getBoundingClientRect().bottom;
+    const top = bounds.top + table.tHead.offsetHeight;
     const left = table.querySelector(".flow-step-head").getBoundingClientRect().right;
     function reveal(element, across) {
       if (!element) return;
@@ -262,14 +242,16 @@ export default function AirportWorkflow({
       const group = [...table.querySelectorAll("[data-phase]")].find((el) => el.dataset.phase === selectedPhase);
       reveal(phasesOnTop ? group : group?.rows[0], phasesOnTop);
     } else if (selected) {
-      reveal([...table.querySelectorAll("[data-node]")].find((el) => el.dataset.node === selected), phasesOnTop);
+      const block = [...table.querySelectorAll("[data-node]")].find((el) => el.dataset.node === selected);
+      reveal(block, phasesOnTop);
+      if (!selectedRole) reveal(block, !phasesOnTop);
     }
-    if (focusRole) {
+    if (selectedRole || (!selected && focusRole)) {
       reveal([...table.querySelectorAll("[data-role-header]")].find((el) => el.dataset.roleHeader === focusRole), !phasesOnTop);
     }
-  }, [selectedPhase, selected, focusRole, flow.nodes, flow.phases, phasesOnTop, compact]);
+  }, [selectedPhase, selected, focusRole, selectedRole, flow, phasesOnTop, compact]);
 
-  const connections = <Connections board={board} edges={edges} routes={routes} selected={selected}
+  const connections = <Connections board={board} edges={edges} flow={flow} selected={selected ?? (compact && previewAction ? preview.step : undefined)}
     visited={snapshot?.visitedEdges} roleNodes={roleNodes} phasesOnTop={phasesOnTop} />;
 
   const corner = <th className="flow-step-head" scope="col" rowSpan={phasesOnTop ? 2 : undefined}>
@@ -283,7 +265,10 @@ export default function AirportWorkflow({
   </th>;
 
   function roleHeader(item) {
-    return <th scope={phasesOnTop ? "row" : "col"} key={item.id} data-role-header={item.id} data-match={item.id === focusRole}>
+    if (item.id === null) return <th key="unplaced" className="flow-unplaced" scope={phasesOnTop ? "row" : "col"}>
+      {hasRoles ? "未定位" : "流程块"}
+    </th>;
+    return <th scope={phasesOnTop ? "row" : "col"} key={"role-" + item.id} data-role-header={item.id} data-match={item.id === focusRole}>
       <button type="button" className="flow-role" title={[item.name, item.responsibility].filter(Boolean).join(" · ")}
         aria-label={`${replay ? "追踪" : "编辑"}岗位 ${item.id} ${item.name}`}
         onClick={() => replay ? setRole(item.id === roleId ? "" : item.id)
@@ -299,23 +284,37 @@ export default function AirportWorkflow({
       onSelect={onSelect} replay={replay} phasesOnTop={phasesOnTop} />;
   }
 
-  function stepHeader(phase, node, rail) {
+  function stepHeader(phase, node) {
     return <th className={node ? "flow-step" : "flow-step flow-empty"} scope={phasesOnTop ? "col" : "row"}
       key={node ? "node-" + node.id : "empty-" + phase.id} data-step-phase={phase.id}
       data-phase-end={phasesOnTop && (!node || phase.steps.at(-1) === node)}>
-      {rail}
-      {node ? <Step node={node} edges={edges.filter((edge) => edge.source === node.id)}
-        selected={selected === node.id} visits={snapshot?.visits} hit={roleNodes?.has(node.id)} onSelect={onSelect} />
+      {node ? <button type="button" className="flow-step-link" data-step-header={node.id}
+        title={node.name} aria-label={`${replay ? "筛选" : "编辑"}小阶段 ${node.id} ${node.name}`}
+        aria-pressed={selected === node.id} onClick={() => onSelect({ kind: "flow", id: node.id, label: node.name })}>
+        {node.id}
+      </button>
         : replay ? "暂无小阶段" : <button type="button" aria-label={`在${phase.name}新增小阶段`}
           onClick={() => onSelect({ kind: "new-step", phase: phase.id })}>新增小阶段</button>}
     </th>;
   }
 
   function dutyCell(phase, node, item) {
-    return <td key={phasesOnTop ? "node-" + node.id : item.id} data-match={item.id === focusRole}
-      data-phase-end={phasesOnTop && phase.steps.at(-1) === node} data-active={selected === node.id}>
-      <Duty node={node} phase={phase} role={item} compact={compact} replay={replay} onPreview={setPreview}
-        selected={selectedRole === item.id && selected === node.id} onSelect={onSelect} />
+    const placed = placement.get(node.id) === item.id;
+    const action = item.id !== null && Object.hasOwn(node.participants, item.id) ? node.participants[item.id] : "";
+    const show = compact && action ? () => setPreview({ roleId: item.id, step: node.id }) : undefined;
+    const hide = show && (() => setPreview(null));
+    const duty = item.id !== null && <Duty node={node} phase={phase} role={item} action={action} compact={compact}
+      replay={replay} selected={selectedRole === item.id && selected === node.id} onSelect={onSelect} />;
+    return <td key={phasesOnTop ? "node-" + node.id : item.id === null ? "unplaced" : "role-" + item.id}
+      data-match={item.id === focusRole} data-phase-end={phasesOnTop && phase.steps.at(-1) === node}
+      onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}
+      data-active={selected === node.id} className={placed ? "flow-placed" : undefined}>
+      {placed ? <div className="flow-block" data-block={node.id} data-block-role={item.id}
+        data-selected={selected === node.id} data-hit={roleNodes?.has(node.id)}>
+        <Step node={node} edges={edges.filter((edge) => edge.source === node.id)} selected={selected === node.id}
+          visits={snapshot?.visits} hit={roleNodes?.has(node.id)} onSelect={onSelect} />
+        {duty}
+      </div> : duty}
     </td>;
   }
 
@@ -333,7 +332,7 @@ export default function AirportWorkflow({
         </label>
         <div className="flow-density" role="group" aria-label="职责显示">
           <button type="button" aria-pressed={compact} onClick={() => setCompact(true)}>岗位总览</button>
-          <button type="button" aria-pressed={!compact} onClick={() => setCompact(false)}>职责全文</button>
+          <button type="button" aria-pressed={!compact} onClick={() => { setPreview(null); setCompact(false); }}>职责全文</button>
         </div>
       </>}
       <button type="button" className="flow-transpose" aria-pressed={!phasesOnTop}
@@ -353,7 +352,7 @@ export default function AirportWorkflow({
       </label>}
       <span>{role ? [role.responsibility, `参与 ${roleNodes.size} 个小阶段`].filter(Boolean).join(" · ") :
         replay ? "绿色连线表示已经通过，点击小阶段筛选事件" :
-        hasRoles ? "点名称编辑，点格子填职责" : "点击「新增流程岗位」添加首个岗位，也可告诉模型开发助手。"}</span>
+        hasRoles ? "点流程块编辑小阶段，点图标或空格填职责" : "点击「新增流程岗位」添加首个岗位，也可告诉模型开发助手。"}</span>
     </div>
     {snapshot?.readiness.length > 0 && <div className="flow-readiness">
       <strong>已就绪 {snapshot.readiness.filter((item) => item.ready).length} / {tasks.find((t) => t.id === taskId).aircraft_count} 架</strong>
@@ -364,20 +363,19 @@ export default function AirportWorkflow({
     </div>}
     <div key={String(phasesOnTop)} className="flow-scroll" role="region" aria-label={flow.name} tabIndex={0}
       data-phases-top={phasesOnTop} data-compact={compact && hasRoles}
-      style={{ "--role-count": flow.roles.length, "--step-count": columns.length, "--rail": `${width}px`,
+      style={{ "--role-count": rows.length, "--step-count": columns.length,
         "--single-count": groups.filter((phase) => phase.steps.length < 2).length }}>
-      {!phasesOnTop && connections}
       <table className="flow-board" ref={board} aria-label={flow.name} onKeyDown={!replay ? moveDuty : undefined}>
         {phasesOnTop ? <>
           <colgroup><col className="flow-role-column" /></colgroup>
           {groups.map((phase) => <colgroup key={phase.id} span={phase.steps.length || 1} />)}
           <thead>
             <tr>{corner}{groups.map(phaseHeader)}</tr>
-            <tr>{columns.map(({ phase, node }, i) => stepHeader(phase, node, i === 0 && connections))}</tr>
+            <tr>{columns.map(({ phase, node }) => stepHeader(phase, node))}</tr>
           </thead>
           <tbody>
-            {flow.roles.map((item) => (
-              <tr key={item.id} data-role-row={item.id}>
+            {rows.map((item) => (
+              <tr key={item.id === null ? "unplaced" : "role-" + item.id} data-role-row={item.id}>
                 {roleHeader(item)}
                 {columns.map(({ phase, node }) => node ? dutyCell(phase, node, item)
                   : <td key={"empty-" + phase.id} className="flow-blank" data-phase-end />)}
@@ -388,26 +386,27 @@ export default function AirportWorkflow({
           <thead><tr>
             <th className="flow-stage-head" scope="col">阶段</th>
             {corner}
-            {flow.roles.map(roleHeader)}
+            {rows.map(roleHeader)}
           </tr></thead>
           {groups.map((phase, p) => (
             <tbody key={phase.id} data-phase={phase.id}>
               {phase.steps.length === 0 && <tr>
                 {phaseHeader(phase, p)}
                 {stepHeader(phase, null)}
-                {hasRoles && <td colSpan={flow.roles.length} />}
+                <td colSpan={rows.length} />
               </tr>}
               {phase.steps.map((node, i) => (
                 <tr key={node.id} data-step-row={node.id}>
                   {i === 0 && phaseHeader(phase, p)}
                   {stepHeader(phase, node)}
-                  {flow.roles.map((item) => dutyCell(phase, node, item))}
+                  {rows.map((item) => dutyCell(phase, node, item))}
                 </tr>
               ))}
             </tbody>
           ))}
         </>}
       </table>
+      {connections}
     </div>
   </div>;
 }

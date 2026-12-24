@@ -81,7 +81,9 @@ export default function airportTools(pi: ExtensionAPI) {
         description: '按小阶段编号和岗位编号更新单元格，如 {"05":{"R08":"汇总状态","R10":null}}。null 清空，其他单元格保留。',
       })),
       workflow_changes: Type.Optional(Type.Object({
-        nodes: Type.Optional(Type.Record(Type.String(), Type.Union([fields, Type.Null()]))),
+        nodes: Type.Optional(Type.Record(Type.String(), Type.Union([fields, Type.Null()]), {
+          description: '按小阶段编号修改。移动流程块到岗位交叉格用 {"02":{"block_role":"R03"}}，null 作为 block_role 值恢复自动定位。连线随块移动，职责独立。',
+        })),
         edges: Type.Optional(Type.Record(Type.String(), Type.Union([fields, Type.Null()]))),
         lanes: Type.Optional(Type.Record(Type.String(), Type.Union([fields, Type.Null()]))),
         phases: Type.Optional(Type.Record(Type.String(), Type.Union([fields, Type.Null()]))),

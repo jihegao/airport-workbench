@@ -514,3 +514,28 @@ def test_stage_draft_and_agent_share_edits_without_writing_during_preview(setup)
     assert saved["model"]["workflow"]["edges"] == flow["edges"]
     assert saved["model"]["workflow"]["phases"] == flow["phases"]
     assert len(saved["model"]["workflow"]["nodes"]) == 14
+
+
+def test_agent_places_a_block_without_changing_duties_or_execution(setup):
+    http, manager, _, tokens = setup
+    editor = Assistant(http, manager, tokens["model_development"])
+    assert editor.message({"message": "只把 02 流程块移到调度员格"}).status_code == 202
+    assert "block_role" in editor.pi.prompt_text
+    prior = editor.tool("get_airport_model")
+    assert "block_role" in prior["workflow_contract"]["duties"]
+    nodes = prior["model"]["workflow"]["nodes"]
+    assert nodes[1]["block_role"] == "R03"
+    editor.tool("update_airport_model", revision=prior["revision"], status=422,
+                workflow_changes={"nodes": {"02": {"block_role": "unknown"}}})
+    moved = editor.tool("update_airport_model", revision=prior["revision"],
+                        workflow_changes={"nodes": {"02": {"block_role": "R06"}}})
+    nodes[1]["block_role"] = "R06"
+    assert moved["model"] == prior["model"]
+    assert http.get("/api/airport/workspaces/current", headers=editor.headers).json()["scenario"]["workflow"]["nodes"] == nodes
+    reset = editor.tool("update_airport_model", revision=moved["revision"],
+                        workflow_changes={"nodes": {"02": {"block_role": None}}})
+    nodes[1]["block_role"] = None
+    assert reset["model"] == prior["model"]
+    removed = editor.tool("update_airport_model", revision=reset["revision"],
+                          workflow_changes={"roles": {"R07": None}}, duty_changes={"03": {"R07": None}, "12": {"R07": None}})
+    assert all(n["block_role"] != "R07" for n in removed["model"]["workflow"]["nodes"])

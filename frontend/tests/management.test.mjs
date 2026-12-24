@@ -97,10 +97,16 @@ test("the swimlane groups steps along the top, transposes roles and preserves ea
   assert.deepEqual(values(markup, "data-phase"), ["P1", "P2", "P3", "P4"]);
   assert.deepEqual(values(markup, "colSpan"), ["3", "3", "3", "5"]);
   assert.deepEqual(values(markup, "data-role-row"), flow.roles.map((role) => role.id));
-  assert.deepEqual(values(markup.split("</thead>")[0], "data-node"), flow.nodes.map((node) => node.id));
+  const header = markup.split("</thead>")[0];
+  assert.deepEqual(values(header, "data-step-header"), flow.nodes.map((node) => node.id));
+  assert.doesNotMatch(header, /data-node=|data-block=/);
   assert.match(markup, /<tbody><tr data-role-row="R01"><th scope="row"/);
   assert.match(markup, /行列对调/);
-  assert.deepEqual(values(markup, "data-node"), flow.nodes.map((node) => node.id));
+  assert.deepEqual(values(markup, "data-node").sort(), flow.nodes.map((node) => node.id));
+  const locations = (html) => [...html.matchAll(/data-block="([^"]+)" data-block-role="([^"]+)"/g)]
+    .map((m) => m.slice(1).join("/")).sort();
+  assert.deepEqual(locations(markup), flow.nodes.map((node) => node.id + "/" + node.block_role));
+  assert.match(markup, /data-role-row="R03"[^]*?data-block="02" data-block-role="R03"[^]*?匹配并锁定飞机/);
   assert.equal(values(markup, "data-assigned").length, 18 * 14);
   assert.equal(values(markup, "data-assigned").filter((v) => v === "true").length, 34);
   assert.doesNotMatch(markup.split("</thead>")[0], />(任务|飞机|保障)</);
@@ -111,16 +117,18 @@ test("the swimlane groups steps along the top, transposes roles and preserves ea
   const duties = (html) => [...html.matchAll(/data-step="([^"]+)" data-role="([^"]+)" data-assigned="([^"]+)"/g)]
     .map((m) => m.slice(1).join("/")).sort();
   assert.deepEqual(duties(markup), duties(swapped));
+  assert.deepEqual(locations(markup), locations(swapped));
   const basic = render(example("airport_basic_workflow"));
   assert.equal(values(basic, "data-node").length, 12);
   assert.equal(values(basic, "data-role-header").length, 0);
   assert.match(basic, /新增流程岗位/);
-  const reordered = { ...flow, roles: flow.roles.slice(0, 2).reverse(), nodes: [
+  const reordered = { ...flow, roles: flow.roles.toReversed(), nodes: [
     { ...flow.nodes[0], row: 3 }, { ...flow.nodes[1], row: 2 }, ...flow.nodes.slice(2),
-  ] };
+  ].map(({ block_role, ...node }) => node) };
   const replay = render(reordered, { tasks: [], snapshot: { readiness: [], visits: new Map([["02", 7]]) } });
-  assert.deepEqual(values(replay, "data-role-header"), ["R02", "R01"]);
-  assert.deepEqual(values(replay, "data-node").slice(0, 3), ["03", "02", "01"]);
+  assert.deepEqual(values(replay, "data-role-header"), reordered.roles.map((r) => r.id));
+  assert.ok(locations(replay).includes("02/R06"));
+  assert.deepEqual(values(replay, "data-step-header").slice(0, 3), ["03", "02", "01"]);
   assert.match(replay, /经过 7 次/);
   assert.doesNotMatch(replay, /编辑岗位|填写职责/);
 });
@@ -211,4 +219,51 @@ test("stage edits keep stable IDs, render empty phases, and connect the owning r
   }));
   assert.doesNotMatch(replay, /编辑阶段|新增小阶段/);
   assert.match(replay, /暂无小阶段/);
+});
+
+test("a block moves independently of its duties, clears on role removal and remains visible without assignments", async () => {
+  const { default: AirportWorkflow } = await vite.ssrLoadModule("/src/components/AirportWorkflow.jsx");
+  const model = JSON.parse(readFileSync(new URL("../../examples/airport_operations.json", import.meta.url), "utf8"));
+  const target = { kind: "flow", id: "02" };
+  const fields = objectParameters(model, target);
+  assert.equal(fields.block_role, "R03");
+  const draft = updateObject(model, target, { ...fields, block_role: "R06" });
+  const node = draft.workflow.nodes[1];
+  assert.deepEqual(node, { ...model.workflow.nodes[1], block_role: "R06" });
+  assert.equal(model.workflow.nodes[1].block_role, "R03");
+  assert.equal(model.workflow.edges, draft.workflow.edges);
+  const removed = removeWorkflowRole(draft, "R06");
+  assert.equal(removed.workflow.nodes[1].block_role, null);
+  const flow = removeWorkflowRole(removed, "R03").workflow;
+  flow.edges = flow.edges.map((edge) => ({ when: [], ...edge }));
+  for (const phasesOnTop of [true, false]) {
+    const html = renderToStaticMarkup(createElement(AirportWorkflow, { flow, phasesOnTop }));
+    assert.match(html, /未定位/);
+    assert.equal((html.match(/data-node="02"/g) ?? []).length, 1);
+    assert.doesNotMatch(html, /data-block="02" data-block-role/);
+  }
+});
+
+test("grid connectors turn between cells, separate returns and transpose with their blocks", async () => {
+  const { workflowPaths } = await vite.ssrLoadModule("/src/components/workflowPaths.js");
+  const boxes = new Map([[0, 0], [1, 3], [2, 2], [3, 4]].map(([col, row]) => {
+    const x = 80 * col + 40, y = 60 * row + 30;
+    return [col, { x, y, left: x - 31, right: x + 31, top: y - 22, bottom: y + 22,
+      colStart: x - 40, colEnd: x + 40, rowStart: y - 30, rowEnd: y + 30 }];
+  }));
+  const edges = [{ source: 0, target: 1 }, { source: 2, target: 0 }, { source: 3, target: 0 },
+    { source: 1, target: 1 }, { source: 2, target: 3, port: "info" }];
+  const parse = (across) => workflowPaths(edges, boxes, across).map((path) =>
+    path.slice(1).split("L").map((point) => point.split(" ").map(Number)));
+  const paths = parse(true);
+  assert.deepEqual(paths[0], [[71, 30], [80, 30], [80, 210], [89, 210]]);
+  assert.notDeepEqual(paths[1].at(-1), paths[2].at(-1));
+  assert.notEqual(paths[1].at(-2)[1], paths[2].at(-2)[1]);
+  assert.notDeepEqual(paths[3][0], paths[3].at(-1));
+  assert.deepEqual(parse(false), paths.map((points) => points.map(([x, y]) => [y, x])));
+  for (const points of paths) {
+    for (const [i, [x, y]] of points.entries()) {
+      if (i > 0) assert.ok(x === points[i - 1][0] || y === points[i - 1][1]);
+    }
+  }
 });

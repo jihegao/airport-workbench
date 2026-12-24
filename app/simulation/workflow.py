@@ -73,6 +73,9 @@ class WorkflowOperation(StrictModel):
 class WorkflowNode(WorkflowOperation):
     phase: RoleText
     row: int = Field(default=1, ge=1, strict=True, description="同阶段内的显示顺序，按升序排列")
+    block_role: RoleText | None = Field(
+        default=None, description="流程块所在交叉格的岗位编号。null 按岗位列表顺序自动定位到首个有职责的岗位"
+    )
     participants: dict[RoleText, RoleText] = Field(default_factory=dict, description="岗位 id 到本节点具体动作")
     operations: list[WorkflowOperation] = Field(
         default_factory=list, description="本小阶段承接的其他执行动作，原交接线继续引用动作编号"
@@ -138,6 +141,8 @@ class AirportWorkflow(StrictModel):
                 raise ValueError(f"节点 {node.id} 引用了不存在的阶段或泳道")
             if unknown := node.participants.keys() - roles:
                 raise ValueError(f"节点 {node.id} 引用了不存在的岗位 {sorted(unknown)}")
+            if node.block_role is not None and node.block_role not in roles:
+                raise ValueError(f"流程块 {node.id} 的显示岗位 {node.block_role} 不存在")
         if self.nodes or self.edges or self.lanes:
             WorkflowGraph(self).validate()
         return self

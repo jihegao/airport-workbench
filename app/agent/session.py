@@ -104,6 +104,8 @@ def build_agent_prompt(message: str, role: AirportRole, task: AgentTask, *, phas
             "排序调整显示位置并保留执行连线。新增小阶段用 add_step 指定 edge_id。"
             "删除前核对分工与执行动作。需要承接却没有明确目标时先询问，不能擅自删除连线或跳过内置动作。"
             "修改岗位名和总体职责用 workflow_changes.roles 的 name、responsibility。保留已有岗位编号。"
+            '流程块在岗位与小阶段交叉格内。指定显示位置用 workflow_changes，例如 {"nodes":{"02":{"block_role":"R03"}}}。'
+            "block_role 是已有岗位编号，null 表示按岗位顺序自动定位到首个有职责的岗位。只移动块时不改职责、row、lane 或连线。"
             "修改小阶段职责用顶层 duty_changes，按节点编号和岗位编号填写，null 清空单格，删除岗位时同步清空对应分工。"
             '例如 {"duty_changes":{"05":{"R08":"汇总单机状态"}}}。仅整组替换节点分工时写 participants。'
             '示例 {"workflow_changes":{"nodes":{"05":{"minutes":2}}}}。'
