@@ -20,6 +20,11 @@ function remember(project) {
   return { projects: listProjects(), active: project.id };
 }
 
+async function createProject(template = "training") {
+  const { tokens } = await api.createAirportWorkspace(template);
+  return remember({ id: crypto.randomUUID(), name: "训练飞行机务保障", created: Date.now(), tokens });
+}
+
 async function initialize() {
   const projects = listProjects();
   if (projects.length) {
@@ -27,8 +32,11 @@ async function initialize() {
     return { projects, active: projects.find((item) => item.id === saved)?.id ?? projects[0].id };
   }
   const original = localStorage.getItem(originalKey);
-  const tokens = original ? JSON.parse(original) : (await api.createAirportWorkspace()).tokens;
-  return remember({ id: crypto.randomUUID(), name: "训练飞行机务保障", created: Date.now(), tokens });
+  if (original) {
+    const tokens = JSON.parse(original);
+    return remember({ id: crypto.randomUUID(), name: "训练飞行机务保障", created: Date.now(), tokens });
+  }
+  return createProject();
 }
 
 export default function AirportProjects(props) {
@@ -41,7 +49,12 @@ export default function AirportProjects(props) {
   }, []);
   if (!directory) return <p role="status">{error ? `项目加载失败：${error}` : "正在载入项目…"}</p>;
   const project = directory.projects.find((item) => item.id === directory.active);
-  return <AirportPanel key={project.id} {...props} project={project}
+  function recoverProject(projectId) {
+    localStorage.removeItem(projectPrefix + projectId);
+    localStorage.removeItem(originalKey);
+    return createProject().then(setDirectory);
+  }
+  return <AirportPanel key={project.id} {...props} project={project} onStaleWorkspace={() => recoverProject(project.id)}
     projectControls={(disabled) => <ProjectControls project={project} projects={directory.projects}
       disabled={disabled} onChange={setDirectory} />} />;
 }
